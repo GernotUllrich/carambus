@@ -546,7 +546,7 @@ image/webp,image/apng,*/*;q=0.8,application/signed-exchange;v=b3;q=0.9"
       if public_cc_url_base.blank?
         nil
       else
-        html = League.cc_http_get("#{public_cc_url_base}sb_spielplan.php")
+        @cc_selector_http_code, html = League.cc_http_get_with_status("#{public_cc_url_base}sb_spielplan.php")
         doc = Nokogiri::HTML(html)
         doc.css('select[name="s"] option').map { |o| o["value"].to_s.strip }.reject(&:empty?).presence
       end
@@ -554,6 +554,19 @@ image/webp,image/apng,*/*;q=0.8,application/signed-exchange;v=b3;q=0.9"
     Rails.logger.warn "===== scrape ===== Region #{shortname}: CC-Saison-Selektor nicht lesbar " \
                       "(#{e.class}: #{e.message}) — fail-closed, Scrape wird übersprungen"
     @cc_selector_seasons = nil
+  end
+
+  # Warum der Rollover-Guard greift — für die Log-Zeile der Aufrufer. Seit 28./29.11.2026 liefert
+  # sb_spielplan.php regionsweise HTTP 403 (Liga-Seiten → tm*.php per POST); ohne diese Unterscheidung
+  # stünde im Log „Saison fehlt im Selektor" und der Seitenumbau sähe aus wie ein Saison-Rollover.
+  def cc_season_guard_reason(season)
+    code = @cc_selector_http_code
+    if code && !code.between?(200, 299)
+      "sb_spielplan.php liefert HTTP #{code} — CC-Seite umgebaut (Liga-Seiten → tm*.php per POST), " \
+        "kein Saison-Rollover"
+    else
+      "Saison #{season.name} nicht im CC-Saison-Selektor"
+    end
   end
 
   # Die Sparte einer Turnier-Detailseite als BranchCc.
@@ -596,8 +609,8 @@ image/webp,image/apng,*/*;q=0.8,application/signed-exchange;v=b3;q=0.9"
   # crape_single_tournament_public
   def scrape_single_tournament_public(season, opts = {})
     unless cc_season_available?(season)
-      Rails.logger.warn "===== scrape ===== Region #{shortname}: Saison #{season.name} nicht im " \
-                        "CC-Saison-Selektor — Turnier-Scrape übersprungen (Rollover-Guard)"
+      Rails.logger.warn "===== scrape ===== Region #{shortname}: #{cc_season_guard_reason(season)} " \
+                        "— Turnier-Scrape übersprungen (Rollover-Guard)"
       return
     end
     tournament = nil

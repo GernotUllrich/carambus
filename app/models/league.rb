@@ -394,13 +394,16 @@ class League < ApplicationRecord
   # Folgt HTTP-Redirects (302) — manche ClubCloud-Tenants (z.B. blmr.club-cloud.de) leiten auf ihre
   # oeffentliche Verbandsdomain um; plain Net::HTTP.get folgt nicht und liefert leeren Body
   # -> Liga-Liste leer -> 0 Ligen gescraped. Pendant zu http_get im ClubCloudScraper-Service.
-  def self.cc_http_get(url, limit = 5)
+  def self.cc_http_get(url, limit = 5) = cc_http_get_with_status(url, limit).last
+
+  # Wie cc_http_get, liefert aber [HTTP-Code, Body] der letzten Antwort (nach Redirects) — für Aufrufer,
+  # die eine Fehlerseite (403/410) von einer leeren Seite unterscheiden müssen.
+  def self.cc_http_get_with_status(url, limit = 5)
     raise ArgumentError, "zu viele HTTP-Redirects für #{url}" if limit <= 0
     response = Net::HTTP.get_response(URI(url.to_s))
     case response
-    when Net::HTTPSuccess then response.body
-    when Net::HTTPRedirection then cc_http_get(URI.join(url.to_s, response["location"]).to_s, limit - 1)
-    else response.body
+    when Net::HTTPRedirection then cc_http_get_with_status(URI.join(url.to_s, response["location"]).to_s, limit - 1)
+    else [response.code.to_i, response.body]
     end
   end
 
@@ -421,7 +424,7 @@ class League < ApplicationRecord
       # der season_name-Filter unten greift also NICHT). Siehe Region#cc_season_available?.
       unless region.cc_season_available?(season)
         Rails.logger.warn "===== scrape ===== League.scrape_leagues_from_cc(#{region.shortname}): " \
-                          "Saison #{season.name} nicht im CC-Saison-Selektor — übersprungen (Rollover-Guard)"
+                          "#{region.cc_season_guard_reason(season)} — übersprungen (Rollover-Guard)"
         return
       end
       # return unless region.shortname == "BVBW"

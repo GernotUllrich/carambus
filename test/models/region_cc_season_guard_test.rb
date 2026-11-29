@@ -53,6 +53,24 @@ class RegionCcSeasonGuardTest < ActiveSupport::TestCase
     refute build_region(nil).cc_season_available?(Season.new(name: "2026/2027")), "ohne CC-URL fail-closed"
   end
 
+  test "HTTP 403 auf sb_spielplan.php: fail-closed, Log nennt den Seitenumbau statt Rollover" do
+    stub_request(:get, "https://cc-guard.example/sb_spielplan.php").to_return(status: 403, body: "Forbidden")
+    region = build_region
+    season = Season.new(name: "2026/2027")
+
+    refute region.cc_season_available?(season)
+    assert_match(/HTTP 403 — CC-Seite umgebaut/, region.cc_season_guard_reason(season))
+  end
+
+  test "Rollover-Fall (200, Saison fehlt) behält die alte Begründung" do
+    stub_request(:get, "https://cc-guard.example/sb_spielplan.php").to_return(status: 200, body: SELECTOR_HTML_OLD)
+    region = build_region
+    season = Season.new(name: "2026/2027")
+
+    refute region.cc_season_available?(season)
+    assert_equal "Saison 2026/2027 nicht im CC-Saison-Selektor", region.cc_season_guard_reason(season)
+  end
+
   test "Selektor wird memoisiert (nur ein Fetch je Region-Instanz)" do
     stub = stub_request(:get, "https://cc-guard.example/sb_spielplan.php")
       .to_return(status: 200, body: SELECTOR_HTML)
