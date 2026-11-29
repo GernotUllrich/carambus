@@ -65,6 +65,12 @@ class ClubCloudPublicClient
 
   def member_doc(cc_id, pass_nr) = post("cbmemdet.php", a: cc_id, m: pass_nr)
 
+  # Neue Liga-Seiten (tm*.php, seit 11/2026): Formulare tragen nur `p` (aus der vorigen Antwort übernommen,
+  # nie gebaut); die Übersicht ist ein leerer POST an tmpla.php. Body als String für League::ClubCloudTmParser.
+  def tm_overview = post_body("tmpla.php", {})
+
+  def tm_post(page, p) = post_body(page, {p: p})
+
   # Formularfelder eines POST — geteilt mit dem Vereinslink in der Oberfläche (ClubsHelper).
   def self.form_fields(fed_id, **params) = FORM_DEFAULTS.merge(f: fed_id).merge(params)
 
@@ -85,15 +91,18 @@ class ClubCloudPublicClient
 
   FORM_DEFAULTS = {b: 0, pno: 1, team: 0, player: 0, loc: 0, pic: 0, article: 0}.freeze
 
-  def post(page, params)
+  def post(page, params) = Nokogiri::HTML(post_body(page, self.class.form_fields(@fed_id, **params)))
+
+  # Ein POST mit genau diesen Formularfeldern; Body als String (HTML oder PDF). Abstand, 429-Pause/Wiederholung
+  # und Budget-Abzug (jede Anfrage) für alle Seitentypen gemeinsam.
+  def post_body(page, form)
     uri = URI("#{@base_url}#{page}")
-    form = self.class.form_fields(@fed_id, **params)
     (RETRIES + 1).times do |attempt|
       throttle
       @budget[:left] -= 1 if @budget
       code, body = @http.call(uri, form)
-      return Nokogiri::HTML(body.to_s) if code.to_i == 200
-      raise Error, "HTTP #{code} für POST #{uri} #{params.inspect}" unless code.to_i == 429 && attempt < RETRIES
+      return body.to_s if code.to_i == 200
+      raise Error, "HTTP #{code} für POST #{uri} #{form.inspect}" unless code.to_i == 429 && attempt < RETRIES
 
       Rails.logger.info "===== scrape ===== HTTP 429 für POST #{uri} — Pause #{PAUSE_SECONDS}s (Versuch #{attempt + 1})"
       @sleeper.call(PAUSE_SECONDS)
@@ -108,6 +117,6 @@ class ClubCloudPublicClient
 
   def post_form(uri, params)
     response = Net::HTTP.post_form(uri, params.transform_keys(&:to_s).transform_values(&:to_s))
-    [response.code, response.body.to_s.force_encoding("UTF-8")]
+    [response.code, response.body.to_s.dup.force_encoding("UTF-8")]
   end
 end

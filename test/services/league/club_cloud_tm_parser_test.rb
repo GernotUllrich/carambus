@@ -25,6 +25,7 @@ class League::ClubCloudTmParserTest < ActiveSupport::TestCase
     assert_equal "Karambol", bl3b.branch
     assert_equal "10|0|2026/2027|220", bl3b.p, "p unverändert aus dem Formular"
     assert_equal "Pool", overview.leagues.find { |l| l.cc_id == 196 }.branch
+    assert_equal "2026/2027", overview.seasons.first, "Saison-Selektor für den Rollover-Guard des neuen Wegs"
   end
 
   # --- AC-1: Liga-Seite ------------------------------------------------------------------------------

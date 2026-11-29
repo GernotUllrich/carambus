@@ -419,6 +419,9 @@ class League < ApplicationRecord
       end
       scrape_bbv_leagues(region, season, opts)
     else
+      # Seit 28./29.11.2026 liefert sb_spielplan.php regionsweise 403 — Liga-Seiten dann per POST (tm*.php).
+      return scrape_leagues_from_cc_tm(region, season, opts) if region.cc_tm_league_pages?
+
       # Rollover-Guard (CC-Incident 2026-07-16): fehlt die Saison im CC-Saison-Selektor, liefert
       # sb_spielplan.php Daten einer anderen Saison (Links tragen trotzdem die angefragte Saison,
       # der season_name-Filter unten greift also NICHT). Siehe Region#cc_season_available?.
@@ -487,22 +490,7 @@ class League < ApplicationRecord
             # Primary lookup: Find by CC IDs (most specific and reliable)
             # Staffel über League.staffel_key vergleichen: nach der Reihen-Bereinigung
             # (League::SeriesUnifier) steht dort evtl. "A" statt der CC-Schreibweise "Staffel A".
-            skey = League.staffel_key(staffel_texts[ix], region)
-            staffel_match = ->(l) { skey.nil? || League.staffel_key(l.staffel_text, region) == skey }
-            attrs = { cc_id: league_cc_id, organizer: region, season: season, cc_id2: cc_id2 }.compact
-            league = League.where(attrs).detect(&staffel_match)
-
-            unless league.present?
-              # Secondary lookup: If not found by CC IDs, try by name and other attributes
-              # This handles cases where cc_id might not be set yet
-              # Name ODER Synonym: umbenannte Ligen alter Saisons tragen den damaligen CC-Titel als Synonym.
-              attrs = { season: season, discipline: branch, organizer: region }.compact
-              league = League.where(attrs).with_name_or_synonym(title).detect(&staffel_match)
-
-              # If still not found, create a new league
-              league ||= League.new(season: season, name: title, staffel_text: staffel_texts[ix], discipline: branch,
-                                    organizer: region)
-            end
+            league = find_or_initialize_cc_league(region, season, league_cc_id, cc_id2, title, branch, staffel_texts[ix])
 
             # Update league attributes - cc_id and cc_id2 are the primary identifiers
             # Vereinheitlichte Staffel-Schreibweise nicht auf die CC-Variante zurückdrehen.
@@ -546,6 +534,105 @@ class League < ApplicationRecord
 #{e} #{e.backtrace&.to_a&.join("/n")}"
     raise StandardError, "====== problem with leagues in region #{region.name} - leagues_url: #{leagues_url} e93 \
 #{e} #{e.backtrace&.to_a&.join("/n")}"
+  end
+
+  # Liga-Lookup des CC-Scrapes (alter GET- und neuer POST-Weg gemeinsam): zuerst per CC-IDs, dann per Name ODER
+  # Synonym (umbenannte Ligen alter Saisons tragen den damaligen CC-Titel als Synonym), sonst neu. Staffel über
+  # League.staffel_key vergleichen: nach der Reihen-Bereinigung (League::SeriesUnifier) steht dort evtl. "A" statt
+  # der CC-Schreibweise "Staffel A".
+  def self.find_or_initialize_cc_league(region, season, league_cc_id, cc_id2, title, branch, staffel_text)
+    skey = League.staffel_key(staffel_text, region)
+    staffel_match = ->(l) { skey.nil? || League.staffel_key(l.staffel_text, region) == skey }
+    attrs = {cc_id: league_cc_id, organizer: region, season: season, cc_id2: cc_id2}.compact
+    league = League.where(attrs).detect(&staffel_match)
+    return league if league.present?
+
+    attrs = {season: season, discipline: branch, organizer: region}.compact
+    League.where(attrs).with_name_or_synonym(title).detect(&staffel_match) ||
+      League.new(season: season, name: title, staffel_text: staffel_text, discipline: branch, organizer: region)
+  end
+
+  # Neuer Weg (Phase 56): Liga-Seiten per POST (tmpla.php), gelesen von League::ClubCloudTmParser.
+  # Eine Liga = ein POST (Kopf, Tabelle, Spielplan mit Ergebnissen); Spielberichte/Kader folgen separat.
+  # POST-Budget geteilt mit dem Vereins-Scrape, wenn übergeben (opts[:post_budget]); sonst eigenes je Region.
+  # Fehlerseite/HTTP-Fehler einer Liga ⇒ nur diese Liga übersprungen, nichts geschrieben, kein Fingerprint-Commit.
+  TM_DEFAULT_POST_BUDGET = 60
+
+  def self.scrape_leagues_from_cc_tm(region, season, opts = {})
+    parser = League::ClubCloudTmParser
+    budget = opts[:post_budget] || {left: TM_DEFAULT_POST_BUDGET, deferred: 0}
+    client = opts[:tm_client] ||
+      ClubCloudPublicClient.new(base_url: region.public_cc_url_base, fed_id: region.cc_id).tap { |c| c.budget = budget }
+    begin
+      overview = parser.parse_overview(client.tm_overview)
+    rescue parser::UnexpectedPage, ClubCloudPublicClient::Error => e
+      # Nicht nach oben werfen: der Nachtlauf iteriert alle Regionen in einem Block.
+      Rails.logger.warn "===== scrape ===== League.scrape_leagues_from_cc_tm(#{region.shortname}): Übersicht nicht lesbar " \
+                        "(#{e.class.name.demodulize}: #{e.message}) — Region übersprungen"
+      return
+    end
+    unless overview.seasons.first == season.name
+      Rails.logger.warn "===== scrape ===== League.scrape_leagues_from_cc_tm(#{region.shortname}): Saison #{season.name} " \
+                        "ist nicht die aktuelle der tm-Übersicht (#{overview.seasons.first.inspect}) — übersprungen (Rollover-Guard)"
+      return
+    end
+
+    deep = skipped = deferred = failed = 0
+    overview.leagues.each_with_index do |entry, ix|
+      if entry.staffeln > 1
+        Rails.logger.info "===== scrape ===== #{region.shortname} #{entry.name}: #{entry.staffeln} Staffeln — Format im neuen Weg offen, übersprungen"
+        next
+      end
+      branch = Branch.find_by_name(entry.branch)
+      league = find_or_initialize_cc_league(region, season, entry.cc_id, nil, entry.name, branch, nil)
+      league.assign_attributes({shortname: entry.shortname.presence, cc_id: entry.cc_id, discipline: branch}.compact)
+      league.source_url ||= client.url_for("tmpla.php", p: entry.p)
+      if league.changed?
+        league.region_id = region.id
+        league.save!
+      end
+      next unless opts[:league_details]
+
+      page =
+        if ix.zero? && overview.first_league.name == entry.name
+          overview.first_league
+        elsif budget[:left] < 1
+          budget[:deferred] += 1
+          deferred += 1
+          next
+        else
+          parser.parse_league(client.tm_post("tmpla.php", entry.p))
+        end
+      content = cc_tm_standings_content(page)
+      if ScrapeFingerprint.deep?(league, "standings", content)
+        stats = League::ClubCloudScraper.new(league: league, **opts.except(:tm_client, :post_budget))
+          .scrape_from_tm_page(page, league_url: client.url_for("tmpla.php", p: entry.p))
+        # Nur committen, wenn nichts übersprungen wurde — sonst gälte die Liga beim nächsten Lauf als „unverändert".
+        if stats[:skipped].zero?
+          ScrapeFingerprint.for(league, "standings").commit!(content)
+        else
+          Rails.logger.warn "===== scrape ===== #{region.shortname} #{entry.name}: #{stats[:skipped]} von #{stats[:parties]} " \
+                            "Partien übersprungen (Team/Verein fehlt) — Gate nicht committet"
+        end
+        deep += 1
+      else
+        skipped += 1
+      end
+    rescue parser::UnexpectedPage, ClubCloudPublicClient::Error => e
+      failed += 1
+      Rails.logger.warn "===== scrape ===== #{region.shortname} #{entry.name}: #{e.class.name.demodulize} #{e.message} — Liga übersprungen"
+    end
+    Rails.logger.info "===== scrape ===== CC-Change-Gate #{region.shortname} (tm): deep=#{deep} skipped_unchanged=#{skipped} " \
+                      "deferred=#{deferred} failed=#{failed}"
+    ScrapeListGuard.warn_if_empty("Leagues #{region.shortname} #{season.name}", overview.leagues.size,
+      League.where(season: season, organizer: region).count)
+  end
+
+  # Gate-Content des neuen Wegs: Tabelle + Spielplanzeilen (Termin, Teams, Ergebnis, Bemerkung), deterministisch.
+  def self.cc_tm_standings_content(page)
+    rows = page.standings.map { |s| [s.rank, s.team_name, s.played, s.points, s.diff, s.partien].join("|") } +
+      page.parties.map { |r| [r.round_name, r.day_seqno, r.date, r.team_a_name, r.team_b_name, r.result, r.remarks, r.report_cc_id].join("|") }
+    rows.join("\n")
   end
 
   # Change-Gate-Content (21-02, Ebene C): normalisierte, ergebnistragende Zellen der HEIM/GAST-Spielplan-

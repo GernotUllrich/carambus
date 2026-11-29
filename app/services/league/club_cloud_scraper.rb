@@ -22,7 +22,72 @@ class League::ClubCloudScraper < ApplicationService
     Rails.logger.info "==== scrape ==== Fatal Error league_url: #{@league_url} #{e}, #{e.backtrace&.join("\n")}"
   end
 
+  # Neuer Weg (Phase 56, Liga-Seiten per POST): Teams und Partien aus einer League::ClubCloudTmParser::LeaguePage.
+  # Spielberichte (Einzelspiele) und Kader folgen separat. Lookup-Semantik wie der alte Weg: Team per Name in der Liga,
+  # Verein per Wappen-cc_id (wie add_schedule_teams); Partie per Spieltag + Runde + Teams, Fallback per cc_id.
+  def scrape_from_tm_page(page, league_url: nil)
+    @region_id = ((@league.organizer_type == "Region") ? @league.organizer_id : nil)
+    @global_context = @region_id == League::DBU_ID
+    @league_url = league_url
+    team_cc_ids = page.teams.to_h { |t| [t.name, t.cc_id] }
+    pairs = page.teams.map { |t| [t.name, t.club_cc_id] } +
+      page.parties.flat_map { |r| [[r.team_a_name, r.club_a_cc_id], [r.team_b_name, r.club_b_cc_id]] }
+    teams = pairs.uniq(&:first).filter_map do |name, club_cc_id|
+      team = tm_league_team(name, club_cc_id, team_cc_ids[name])
+      [name, team] if team
+    end.to_h
+    skipped = page.parties.count { |row| tm_party(row, teams) == :skipped }
+    {teams: teams.size, parties: page.parties.size, skipped: skipped}
+  end
+
   private
+
+  # Bestehendes Team per Name; nur ein neues Team braucht den Verein. Wappen-ID = Vereins-cc_id der Region-CC,
+  # in der DBU-CC die DBU-Nr. (Vereine gehören dort zu ihren Landesverbänden, nicht zur DBU-Region).
+  def tm_league_team(name, club_cc_id, team_cc_id)
+    team = @league.league_teams.where(name: name).first
+    unless team
+      club = ClubCcEntry.club_for(@region_id, club_cc_id) || Club.where(cc_id: club_cc_id, region_id: @region_id).first
+      club ||= Club.where(dbu_nr: club_cc_id).first if @global_context && club_cc_id.present?
+      if club.blank?
+        Rails.logger.info "==== scrape ==== Team #{name}: Verein cc_id #{club_cc_id.inspect} unbekannt — übersprungen"
+        return nil
+      end
+      team = @league.league_teams.new(name: name, club_id: club.id)
+    end
+    team.cc_id = team_cc_id if team_cc_id.present?
+    team.source_url ||= @league_url
+    if team.changed?
+      team.region_id = @region_id
+      team.global_context = @global_context
+      team.save
+    end
+    team
+  end
+
+  def tm_party(row, teams)
+    team_a = teams[row.team_a_name]
+    team_b = teams[row.team_b_name]
+    unless team_a && team_b
+      Rails.logger.info "==== scrape ==== Partie #{row.report_cc_id}: Team fehlt (#{row.team_a_name} / #{row.team_b_name}) — übersprungen"
+      return :skipped
+    end
+
+    party = @league.parties.where(day_seqno: row.day_seqno, round_name: row.round_name,
+      league_team_a: team_a, league_team_b: team_b).first
+    party ||= @league.parties.where(cc_id: row.report_cc_id).first
+    party ||= @league.parties.new(host_league_team: team_a)
+    attrs = {day_seqno: row.day_seqno, round_name: row.round_name, league_team_a: team_a, league_team_b: team_b,
+             cc_id: row.report_cc_id, date: row.date, source_url: @league_url}.compact
+    attrs[:data] = (party.data || {}).merge("result" => row.result) if row.result.present?
+    attrs[:remarks] = {remarks: row.remarks} if row.remarks.present?
+    party.assign_attributes(attrs)
+    return unless party.changed?
+
+    party.region_id = @region_id
+    party.global_context = @global_context
+    party.save
+  end
 
   # Folgt HTTP-Redirects — Net::HTTP.get tut das NICHT. Nötig, weil manche ClubCloud-Tenants
   # (z.B. blmr.club-cloud.de) per 302 auf ihre öffentliche Verbandsdomain (billard-blmr.de)

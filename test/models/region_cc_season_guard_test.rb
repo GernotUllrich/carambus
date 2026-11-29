@@ -105,7 +105,7 @@ class RegionCcSeasonGuardTest < ActiveSupport::TestCase
   end
 
   # Realer Zustand vom 29.11.2026 (DBU/BVBW): Liga-Seite gesperrt, Turnier-Seite intakt.
-  test "Liga-Seite 403, Turnier-Seite 200: Turnier-Scrape läuft, Liga-Scrape bleibt gesperrt" do
+  test "Liga-Seite 403, Turnier-Seite 200: Turnier-Scrape läuft, Liga-Scrape wechselt auf den POST-Weg" do
     stub_request(:get, "https://cc-guard.example/sb_spielplan.php").to_return(status: 403, body: "Forbidden")
     stub_request(:get, "https://cc-guard.example/sb_meisterschaft.php").to_return(status: 200, body: SELECTOR_HTML)
     list = stub_request(:get, "https://cc-guard.example/sb_meisterschaft.php?eps=100000&s=2026/2027")
@@ -116,8 +116,12 @@ class RegionCcSeasonGuardTest < ActiveSupport::TestCase
     region.scrape_single_tournament_public(season)
     assert_requested list, at_least_times: 1
 
-    # Liga: nur der Selektor ist gestubbt — jeder weitere Liga-Abruf schlüge in WebMock fehl.
+    # Liga: 403 ⇒ neuer Weg (POST tmpla.php). Unlesbare Übersicht ⇒ Region übersprungen, kein Fehler nach oben,
+    # kein GET auf alte Liga-Seiten.
+    tm = stub_request(:post, "https://cc-guard.example/tmpla.php").to_return(status: 200, body: "Forbidden")
     assert_nothing_raised { League.scrape_leagues_from_cc(region, season) }
+    assert_requested tm, times: 1
+    assert_not_requested :get, %r{cc-guard\.example/sb_spielplan\.php\?}
     refute region.cc_season_available?(season)
     assert_match(/sb_spielplan\.php liefert HTTP 403/, region.cc_season_guard_reason(season))
   end

@@ -575,6 +575,17 @@ image/webp,image/apng,*/*;q=0.8,application/signed-exchange;v=b3;q=0.9"
     end
   end
 
+  # Liga-Seiten dieser Region nur noch per POST (tm*.php)? Seit 28./29.11.2026 liefert sb_spielplan.php
+  # regionsweise HTTP 403. Nutzt den ohnehin geholten (memoisierten) Selektor-Abruf — kein Zusatz-Request.
+  # Nur 403 (beobachtet) und 410 (CC-Code für abgeschaltete Seiten) gelten als Umbau; 404/5xx/Timeout ⇒ false:
+  # der alte Weg bleibt, und sein Guard sperrt fail-closed.
+  TM_PAGE_GONE_CODES = [403, 410].freeze
+
+  def cc_tm_league_pages?
+    cc_selector_seasons("sb_spielplan.php")
+    TM_PAGE_GONE_CODES.include?(@cc_selector_http_codes&.[]("sb_spielplan.php"))
+  end
+
   # Die Sparte einer Turnier-Detailseite als BranchCc.
   #
   # Warum ueber die Detailseite und nicht ueber den Link: Die Turnierliste wird als

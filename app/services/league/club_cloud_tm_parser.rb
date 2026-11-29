@@ -16,7 +16,7 @@ module League::ClubCloudTmParser
   class UnexpectedPage < StandardError; end
 
   LeagueEntry = Data.define(:cc_id, :name, :shortname, :staffeln, :teams, :branch, :p)
-  Overview = Data.define(:leagues, :first_league)
+  Overview = Data.define(:seasons, :leagues, :first_league)
   Standing = Data.define(:rank, :team_name, :team_cc_id, :played, :points, :diff, :partien)
   Team = Data.define(:cc_id, :name, :club_cc_id, :p)
   PartyRow = Data.define(:round_name, :day_seqno, :date, :team_a_name, :team_b_name,
@@ -59,7 +59,8 @@ module League::ClubCloudTmParser
     end
     raise UnexpectedPage, "Übersicht: keine Ligen in der Liga-Liste" if leagues.empty?
 
-    Overview.new(leagues: leagues, first_league: parse_league(doc))
+    seasons = doc.css("select[name=s] option").map { |o| o["value"].to_s.strip }.reject(&:empty?)
+    Overview.new(seasons: seasons, leagues: leagues, first_league: parse_league(doc))
   end
 
   def parse_league(html)

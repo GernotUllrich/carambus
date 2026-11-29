@@ -109,4 +109,22 @@ class ClubCloudPublicClientTest < ActiveSupport::TestCase
   test "url_for nur als Herkunftsangabe" do
     assert_equal "https://ndbv.de/cbmemdet.php?a=1001&f=20&m=7", client({}).url_for("cbmemdet.php", a: 1001, m: 7)
   end
+
+  test "tm-Seiten: Übersicht als leerer POST, Liga nur mit p — Budget und 429-Wiederholung wie bei cb*" do
+    calls = []
+    codes = ["200", "429", "200"]
+    http = lambda do |uri, params|
+      calls << [File.basename(uri.path), params]
+      [codes.shift, "<html>#{File.basename(uri.path)}</html>"]
+    end
+    sleeps = []
+    c = ClubCloudPublicClient.new(base_url: "https://billard-union.net/", fed_id: 10, http: http, sleeper: ->(s) { sleeps << s }, clock: -> { 0.0 })
+    c.budget = {left: 10, deferred: 0}
+
+    assert_equal "<html>tmpla.php</html>", c.tm_overview
+    assert_equal "<html>tmpla.php</html>", c.tm_post("tmpla.php", "10|0|2026/2027|220")
+    assert_equal [["tmpla.php", {}], ["tmpla.php", {p: "10|0|2026/2027|220"}], ["tmpla.php", {p: "10|0|2026/2027|220"}]], calls
+    assert_equal 7, c.budget[:left], "3 POSTs inkl. Wiederholung"
+    assert_includes sleeps, ClubCloudPublicClient::PAUSE_SECONDS
+  end
 end
