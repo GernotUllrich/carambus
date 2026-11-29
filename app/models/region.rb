@@ -530,42 +530,48 @@ image/webp,image/apng,*/*;q=0.8,application/signed-exchange;v=b3;q=0.9"
   # Rollover-Guard (CC-Incident 2026-07-16): ClubCloud liefert bei einer Saison, die der Tenant
   # noch nicht im Saison-Selektor anbietet, Daten einer ANDEREN Saison zurück — die Links tragen
   # dabei trotzdem die angefragte Saison, sodass der season_name-Filter im Scrape NICHT schützt.
-  # Deshalb: Region/Saison nur scrapen, wenn der Selektor (select name="s" in sb_spielplan.php)
+  # Deshalb: Region/Saison nur scrapen, wenn der Selektor (select name="s") der jeweiligen Seite
   # die Saison tatsächlich enthält. Fail-closed: Selektor nicht lesbar/nicht vorhanden → false.
-  def cc_season_available?(season)
-    cc_selector_seasons.to_a.include?(season.name)
+  # Ligen prüfen sb_spielplan.php (Default), Turniere ihre eigene Seite sb_meisterschaft.php — seit
+  # 28./29.11.2026 liefert sb_spielplan.php regionsweise 403, sb_meisterschaft.php weiter 200.
+  def cc_season_available?(season, page: "sb_spielplan.php")
+    cc_selector_seasons(page).to_a.include?(season.name)
   end
 
-  # Saison-Optionen aus dem CC-Saison-Selektor. Bewusst OHNE Query-Params: sb_spielplan.php?f=999
-  # liefert auf den meisten Tenants (NBV, DBU, BVNR, …) eine leere Fehlerseite ohne Selektor —
-  # nur die parameterlose Default-Seite trägt den Selektor überall (15–65 KB, akzeptabel leicht).
-  # Memoisiert je Instanz (ein Fetch pro Scrape-Lauf); nil bei Fehler/fehlendem Selektor.
-  def cc_selector_seasons
-    return @cc_selector_seasons if defined?(@cc_selector_seasons)
-    @cc_selector_seasons =
+  # Saison-Optionen aus dem CC-Saison-Selektor einer Seite. Bewusst OHNE Query-Params:
+  # sb_spielplan.php?f=999 liefert auf den meisten Tenants (NBV, DBU, BVNR, …) eine leere Fehlerseite
+  # ohne Selektor — die parameterlose Default-Seite trägt den Selektor (sb_meisterschaft.php am
+  # 29.11.2026 bei DBU/BVBW/NBV im Browser geprüft). Memoisiert je Instanz und Seite (ein Fetch pro
+  # Seite und Scrape-Lauf); nil bei Fehler/fehlendem Selektor.
+  def cc_selector_seasons(page = "sb_spielplan.php")
+    @cc_selector_seasons ||= {}
+    @cc_selector_http_codes ||= {}
+    return @cc_selector_seasons[page] if @cc_selector_seasons.key?(page)
+
+    @cc_selector_seasons[page] =
       if public_cc_url_base.blank?
         nil
       else
-        @cc_selector_http_code, html = League.cc_http_get_with_status("#{public_cc_url_base}sb_spielplan.php")
+        @cc_selector_http_codes[page], html = League.cc_http_get_with_status("#{public_cc_url_base}#{page}")
         doc = Nokogiri::HTML(html)
         doc.css('select[name="s"] option').map { |o| o["value"].to_s.strip }.reject(&:empty?).presence
       end
   rescue => e
-    Rails.logger.warn "===== scrape ===== Region #{shortname}: CC-Saison-Selektor nicht lesbar " \
+    Rails.logger.warn "===== scrape ===== Region #{shortname}: CC-Saison-Selektor (#{page}) nicht lesbar " \
                       "(#{e.class}: #{e.message}) — fail-closed, Scrape wird übersprungen"
-    @cc_selector_seasons = nil
+    @cc_selector_seasons[page] = nil
   end
 
   # Warum der Rollover-Guard greift — für die Log-Zeile der Aufrufer. Seit 28./29.11.2026 liefert
   # sb_spielplan.php regionsweise HTTP 403 (Liga-Seiten → tm*.php per POST); ohne diese Unterscheidung
   # stünde im Log „Saison fehlt im Selektor" und der Seitenumbau sähe aus wie ein Saison-Rollover.
-  def cc_season_guard_reason(season)
-    code = @cc_selector_http_code
+  def cc_season_guard_reason(season, page: "sb_spielplan.php")
+    code = @cc_selector_http_codes&.[](page)
     if code && !code.between?(200, 299)
-      "sb_spielplan.php liefert HTTP #{code} — CC-Seite umgebaut (Liga-Seiten → tm*.php per POST), " \
-        "kein Saison-Rollover"
+      hint = (page == "sb_spielplan.php") ? "CC-Seite umgebaut (Liga-Seiten → tm*.php per POST)" : "CC-Seite umgebaut?"
+      "#{page} liefert HTTP #{code} — #{hint}, kein Saison-Rollover"
     else
-      "Saison #{season.name} nicht im CC-Saison-Selektor"
+      "Saison #{season.name} nicht im CC-Saison-Selektor (#{page})"
     end
   end
 
@@ -608,8 +614,10 @@ image/webp,image/apng,*/*;q=0.8,application/signed-exchange;v=b3;q=0.9"
 
   # crape_single_tournament_public
   def scrape_single_tournament_public(season, opts = {})
-    unless cc_season_available?(season)
-      Rails.logger.warn "===== scrape ===== Region #{shortname}: #{cc_season_guard_reason(season)} " \
+    # Turnier-Selektor von der Turnierseite selbst: sb_spielplan.php liefert seit 11/2026 regionsweise 403.
+    unless cc_season_available?(season, page: "sb_meisterschaft.php")
+      Rails.logger.warn "===== scrape ===== Region #{shortname}: " \
+                        "#{cc_season_guard_reason(season, page: "sb_meisterschaft.php")} " \
                         "— Turnier-Scrape übersprungen (Rollover-Guard)"
       return
     end
