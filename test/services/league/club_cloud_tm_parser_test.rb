@@ -1,0 +1,158 @@
+# frozen_string_literal: true
+
+require "test_helper"
+
+# Parser der neuen CC-Liga-Seiten (tm*.php, seit 28./29.11.2026) gegen echte DBU-Antworten
+# (test/fixtures/html/cc_tm, Herkunft im README dort). Golden-Daten: Partie cc_id 9220, wie sie der
+# alte Parser (sb_spielbericht) in Prod gespeichert hat (Abfrage 2026-11-29).
+class League::ClubCloudTmParserTest < ActiveSupport::TestCase
+  P = League::ClubCloudTmParser
+  DIR = Rails.root.join("test/fixtures/html/cc_tm")
+
+  def html(name) = File.read(DIR.join(name))
+
+  # --- AC-1: Übersicht -------------------------------------------------------------------------------
+
+  test "Übersicht: 18 Ligen mit ID, Name, Kürzel, Staffeln, Teams und Wettbewerb" do
+    overview = P.parse_overview(html("tmpla_overview_empty.html"))
+
+    assert_equal 18, overview.leagues.size
+    bl3b = overview.leagues.find { |l| l.cc_id == 220 }
+    assert_equal "1. Bundesliga - Dreiband", bl3b.name
+    assert_equal "BL3B", bl3b.shortname
+    assert_equal 1, bl3b.staffeln
+    assert_equal 10, bl3b.teams
+    assert_equal "Karambol", bl3b.branch
+    assert_equal "10|0|2026/2027|220", bl3b.p, "p unverändert aus dem Formular"
+    assert_equal "Pool", overview.leagues.find { |l| l.cc_id == 196 }.branch
+  end
+
+  # --- AC-1: Liga-Seite ------------------------------------------------------------------------------
+
+  test "Liga-Seite: Kopf, Gesamttabelle und Teams mit Vereins-ID" do
+    league = P.parse_league(html("tmpla_league_220.html"))
+
+    assert_equal "1. Bundesliga - Dreiband", league.name
+    assert_equal "Karambol: Großes Billard", league.competition
+    assert_equal "Karambol", league.branch
+    assert_equal 10, league.standings.size
+    first = league.standings.first
+    assert_equal [1, "Billard Center Weywiesen 1", 6, "27:5"], [first.rank, first.team_name, first.points, first.partien]
+
+    weywiesen = league.teams.find { |t| t.cc_id == 1430 }
+    assert_equal "Billard Center Weywiesen 1", weywiesen.name
+    assert_equal 3174, weywiesen.club_cc_id
+    assert_equal "10-0-2026/2027-220-0-1430", weywiesen.p
+    assert_equal 10, league.teams.size
+  end
+
+  test "Liga-Seite: Partie 9220 wie in Prod gespeichert (Golden)" do
+    party = P.parse_league(html("tmpla_league_220.html")).parties.find { |r| r.report_cc_id == 9220 }
+
+    assert_equal 3, party.day_seqno
+    assert_equal "Hinrunde", party.round_name
+    assert_equal DateTime.new(2026, 10, 24, 14, 0), party.date, "Wanduhrzeit als UTC wie parse_cc_datetime"
+    assert_equal "BC GT Buer 1", party.team_a_name
+    assert_equal "1. BC Magdeburg 1", party.team_b_name
+    assert_equal 1271, party.club_a_cc_id
+    assert_equal "3:5", party.result
+    assert_equal "10||2026/2027|220|0|9220", party.report_p
+  end
+
+  test "Liga-Seite: Zukunftspartien haben die Berichts-ID, aber kein Ergebnis" do
+    parties = P.parse_league(html("tmpla_league_220.html")).parties
+
+    assert_equal 90, parties.size, "10 Teams: je Runde 9 Spieltage × 5 Partien, Hin- und Rückrunde"
+    assert_equal 18, parties.count(&:result), "gespielt bis zum Abruf (Fixture)"
+    future = parties.find { |r| r.round_name == "Rückrunde" && r.team_a_name == "BC GT Buer 1" && r.day_seqno == 11 }
+    assert_nil future.result
+    assert future.report_cc_id.positive?
+    assert_equal parties.size, parties.map(&:report_cc_id).uniq.size, "Berichts-IDs eindeutig"
+  end
+
+  test "Pool-Liga mit Bemerkungsspalte: Spalten verschoben, Memo als Bemerkung" do
+    parties = P.parse_overview(html("tmpla_overview_empty.html")).first_league.parties
+
+    babelsberg = parties.find { |r| r.team_a_name == "SV Motor Babelsberg 1" && r.day_seqno == 1 }
+    assert_equal ["BV Brotdorf 1", "1:7", DateTime.new(2026, 9, 12, 11, 0)], [babelsberg.team_b_name, babelsberg.result, babelsberg.date]
+    assert_nil babelsberg.remarks
+    queue = parties.find { |r| r.team_a_name == "BC Queue Hamburg 1" && r.day_seqno == 1 }
+    assert_equal ["6:2", "Das perlt."], [queue.result, queue.remarks]
+    assert parties.all? { |r| r.report_cc_id.positive? }
+  end
+
+  # --- AC-2: Kader -----------------------------------------------------------------------------------
+
+  test "Kader: Verein, Spieler mit DBU-Nr., Status und Rang — ohne Kontaktdaten" do
+    team = P.parse_team(html("tmtea_220_1430.html"))
+
+    assert_equal 3174, team.club_cc_id
+    assert_equal 12, team.members.size
+    wirgs = team.members.find { |m| m.name == "Markus Wirgs" }
+    assert_equal [117480, "Kapitän", 11], [wirgs.dbu_nr, wirgs.status, wirgs.rank]
+    blomdahl = team.members.find { |m| m.name == "Torbjörn Blomdahl" }
+    assert_equal [175809, "Stammspieler", 1], [blomdahl.dbu_nr, blomdahl.status, blomdahl.rank]
+    assert_nil team.members.find { |m| m.name == "Uwe Klein" }.status
+
+    assert_equal %i[name dbu_nr status rank], P::Member.members
+    refute_match(/0000-0000000|example\.invalid/, team.inspect)
+  end
+
+  # --- AC-3: Spielbericht-PDF (Golden 9220) -----------------------------------------------------------
+
+  GOLDEN_9220 = [
+    [1, "Spiel 1::Dreiband groß", "Volkan Cetin", "Ömer Karakurt",
+      {"Ergebnis:" => "0:1", "Punkte:" => "19:40", "Aufn.:" => "16", "HS:" => "4/10", "GD:" => "1.187/2.500"}],
+    [2, "Spiel 2::Dreiband groß", "Ramazan Durdu", "Radek Novak",
+      {"Ergebnis:" => "0:1", "Punkte:" => "37:40", "Aufn.:" => "32", "HS:" => "5/7", "GD:" => "1.156/1.250"}],
+    [3, "Spiel 3::Dreiband groß", "Stefan Lenting", "Markus Schönhoff",
+      {"Ergebnis:" => "1:0", "Punkte:" => "40:14", "Aufn.:" => "31", "HS:" => "7/4", "GD:" => "1.290/0.451"}],
+    [4, "Spiel 4::Dreiband groß", "Stefan Dirks", "Hakan Celik",
+      {"Ergebnis:" => "1:1", "Punkte:" => "40:40", "Aufn.:" => "40", "HS:" => "7/5", "GD:" => "1.000/1.000"}]
+  ].freeze
+
+  test "Spielbericht-PDF: Einzelspiele exakt wie vom alten Parser gespeichert (Golden 9220)" do
+    report = P.parse_report_pdf(File.binread(DIR.join("tmrep_220_9220.pdf")))
+
+    actual = report.games.map { |g| [g.seqno, P.legacy_game_name(g), g.player_a, g.player_b, P.legacy_game_result(g)] }
+    assert_equal GOLDEN_9220, actual
+  end
+
+  test "Spielbericht-PDF: Kopf, Gastgeber und Matchpunkte" do
+    report = P.parse_report_pdf(File.binread(DIR.join("tmrep_220_9220.pdf")))
+
+    assert_equal 1010, report.party_no
+    assert_equal ["BC GT Buer 1", "1. BC Magdeburg 1", "3:5", "0:2"],
+      [report.team_a_name, report.team_b_name, report.result, report.match_points]
+    assert_equal DateTime.new(2026, 10, 24, 14, 0), report.date
+    assert_equal "BC GT Buer 1", report.host_team_name
+    assert_equal ["Billardzentrum Bertlich", "Hoppenwall 7", "45701 Herten"],
+      [report.location_name, report.location_street, report.location_town]
+    assert_equal ["RUNDE 1"], report.games.map(&:round_name).uniq
+  end
+
+  test "Spielbericht: HTML-Hülle statt PDF und unbekannte Disziplin sind Fehler" do
+    assert_raises(P::UnexpectedPage) { P.parse_report_pdf(html("tmrep_220_9220.html")) }
+    game = P.parse_report_pdf(File.binread(DIR.join("tmrep_220_9220.pdf"))).games.first
+    assert_raises(P::UnexpectedPage) { P.legacy_game_name(game.with(discipline: "Unbekannt (xy)")) }
+  end
+
+  test "Spielbericht: unbekannte Zeile im Spielblock ist ein Fehler, keine Auslassung" do
+    lines = PDF::Reader.new(DIR.join("tmrep_220_9220.pdf").to_s).pages.flat_map { |pg| pg.text.lines.map(&:rstrip) }
+    assert_equal 4, P.parse_report_lines(lines).games.size, "Gegenprobe: unverändert lesbar"
+
+    at = lines.index { |l| l.include?("Volkan Cetin") }
+    tampered = lines.dup.insert(at + 1, "  1a    Shootout   (H1)  Volkan Cetin  1:0")
+    error = assert_raises(P::UnexpectedPage) { P.parse_report_lines(tampered) }
+    assert_match(/unbekannte Zeile im Spielblock/, error.message)
+  end
+
+  # --- AC-4: unerwartete Seiten (HTML) ---------------------------------------------------------------
+
+  test "Fehlerseite oder falscher Seitentyp wird nie als leer gelesen" do
+    assert_raises(P::UnexpectedPage) { P.parse_overview("Forbidden") }
+    assert_raises(P::UnexpectedPage) { P.parse_league("<html><body><h3>Wartung</h3></body></html>") }
+    assert_raises(P::UnexpectedPage) { P.parse_team(html("tmpla_league_220.html")) }
+    assert_raises(P::UnexpectedPage) { P.parse_league(html("tmtea_220_1430.html")) }
+  end
+end
