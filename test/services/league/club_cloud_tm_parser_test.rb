@@ -188,4 +188,15 @@ class League::ClubCloudTmParserTest < ActiveSupport::TestCase
     assert_raises(P::UnexpectedPage) { P.parse_team(html("tmpla_league_220.html")) }
     assert_raises(P::UnexpectedPage) { P.parse_league(html("tmtea_220_1430.html")) }
   end
+
+  # --- BLMR: gleichnamige Ligen zweier Unterverbände (Wettbewerb „Pool - PBVRW" / „Pool - PBVM") ---------------
+
+  test "LV-Übersicht BLMR: Wettbewerbs-Gruppe unterscheidet die beiden Verbandsligen" do
+    overview = P.parse_overview(html("tmpla_overview_blmr.html"))
+
+    vl = overview.leagues.select { |l| l.name == "Verbandsliga" }
+    assert_equal [[570, "Pool", "PBVRW"], [591, "Pool", "PBVM"]], vl.map { |l| [l.cc_id, l.branch, l.group] }
+    assert_equal "DBU & BLMR", overview.leagues.find { |l| l.cc_id == 587 }.group
+    assert_equal ["Mannschaft"], P.parse_overview(html("tmpla_overview_nbv.html")).leagues.map(&:group).uniq.first(1)
+  end
 end

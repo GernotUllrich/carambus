@@ -15,7 +15,9 @@
 module League::ClubCloudTmParser
   class UnexpectedPage < StandardError; end
 
-  LeagueEntry = Data.define(:cc_id, :name, :shortname, :staffeln, :teams, :branch, :p)
+  # group: Teil der Wettbewerbszeile nach der Sparte („Pool - PBVM" ⇒ "PBVM"); unterscheidet gleichnamige Ligen
+  # zweier Unterverbände in einer LV-Liste (BLMR: Verbandsliga PBVRW 570 / PBVM 591).
+  LeagueEntry = Data.define(:cc_id, :name, :shortname, :staffeln, :teams, :branch, :group, :p)
   Overview = Data.define(:seasons, :leagues, :first_league)
   Standing = Data.define(:rank, :team_name, :team_cc_id, :played, :points, :diff, :partien)
   Team = Data.define(:cc_id, :name, :club_cc_id, :p)
@@ -54,7 +56,7 @@ module League::ClubCloudTmParser
       leagues << LeagueEntry.new(
         cc_id: p_field(p, 3), name: button.text.strip, shortname: tds[1].text.strip,
         staffeln: tds[2].text.strip.to_i, teams: tds[3].text.strip.to_i,
-        branch: group.to_s.split(/\s+-\s+/).first&.strip, p: p
+        branch: group.to_s.split(/\s+-\s+/).first&.strip, group: group.to_s.split(/\s+-\s+/, 2)[1]&.strip.presence, p: p
       )
     end
     raise UnexpectedPage, "Übersicht: keine Ligen in der Liga-Liste" if leagues.empty?

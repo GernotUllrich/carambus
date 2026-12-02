@@ -303,4 +303,37 @@ class LeagueScrapeTmTest < ActiveSupport::TestCase
     end
     assert_equal 0, League.where(organizer: @region, season: @season).count
   end
+
+  # --- BLMR: zwei „Verbandsliga"/„Landesliga" (PBVRW 570/571, PBVM 591/592) — Prod: beide in EINEM Record ------------
+  BLMR_PAGES = %w[570 571 591 592].to_h { |id| ["13-0-2026/2027-#{id}", "tmpla_league_nbv_357.html"] }.freeze
+
+  def blmr_region
+    Region.create!(id: BASE + 50, name: "BLMR tm-Test", shortname: "BLMRTM", cc_id: 13, public_cc_url_base: "https://blmr.test/")
+  end
+
+  def blmr_leagues(region)
+    League.where(organizer: region, season: @season, cc_id: [570, 571, 591, 592]).order(:cc_id)
+      .pluck(:cc_id, :name, :staffel_text)
+  end
+
+  test "BLMR: gleichnamige Ligen zweier Wettbewerbs-Gruppen werden getrennte Ligen; zweiter Lauf ändert keine cc_id" do
+    blmr = blmr_region
+    run_tm(region: blmr, overview: "tmpla_overview_blmr.html", pages: BLMR_PAGES)
+    expected = [[570, "Verbandsliga", "PBVRW"], [571, "Landesliga", "PBVRW"],
+      [591, "Verbandsliga", "PBVM"], [592, "Landesliga", "PBVM"]]
+    assert_equal expected, blmr_leagues(blmr)
+
+    ids = League.where(organizer: blmr, season: @season).pluck(:id)
+    v0 = PaperTrail::Version.where(item_type: "League").count
+    run_tm(region: blmr, overview: "tmpla_overview_blmr.html", pages: BLMR_PAGES)
+    assert_equal expected, blmr_leagues(blmr)
+    assert_equal ids.sort, League.where(organizer: blmr, season: @season).pluck(:id).sort, "keine neuen Ligen"
+    assert_equal v0, PaperTrail::Version.where(item_type: "League").count, "kein cc_id-Ping-Pong"
+  end
+
+  test "BLMR: eindeutige Ligennamen bekommen keine Staffel aus der Wettbewerbs-Gruppe" do
+    blmr = blmr_region
+    run_tm(region: blmr, overview: "tmpla_overview_blmr.html", pages: BLMR_PAGES.merge("13-0-2026/2027-587" => "tmpla_league_nbv_357.html"))
+    assert_nil League.find_by(organizer: blmr, season: @season, cc_id: 587).staffel_text, "Oberliga gibt es nur einmal"
+  end
 end

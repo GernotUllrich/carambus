@@ -578,6 +578,10 @@ class League < ApplicationRecord
     end
 
     deep = skipped = deferred = failed = foreign = 0
+    # Gleichnamige Ligen derselben Sparte in verschiedenen Wettbewerbs-Gruppen (BLMR: „Verbandsliga" je für PBVRW und
+    # PBVM) sind verschiedene Ligen. Ohne Unterscheidung fände der Namens-Lookup beide im selben Record ⇒ cc_id-Ping-Pong
+    # und vermischte Teams/Partien. Die Gruppe wird dann zur Staffel — nur dann, damit eindeutige Ligen unverändert bleiben.
+    ambiguous = overview.leagues.group_by { |e| [e.name, e.branch] }.select { |_, es| es.size > 1 }.keys.to_set
     overview.leagues.each_with_index do |entry, ix|
       if entry.staffeln > 1
         Rails.logger.info "===== scrape ===== #{region.shortname} #{entry.name}: #{entry.staffeln} Staffeln — Format im neuen Weg offen, übersprungen"
@@ -604,7 +608,8 @@ class League < ApplicationRecord
         end
       end
       branch = Branch.find_by_name(entry.branch)
-      league = find_or_initialize_cc_league(region, season, entry.cc_id, nil, entry.name, branch, nil)
+      staffel = entry.group if ambiguous.include?([entry.name, entry.branch])
+      league = find_or_initialize_cc_league(region, season, entry.cc_id, nil, entry.name, branch, staffel)
       # Nur-Liste (ohne Detailseite): Quelle unbekannt ⇒ keine neuen Ligen, nur bestehende pflegen.
       next if league.new_record? && page.nil?
 
