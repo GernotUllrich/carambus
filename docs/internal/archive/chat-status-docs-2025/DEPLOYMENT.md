@@ -6,10 +6,6 @@ Carambus verwendet **Capistrano** für alle Deployments. Docker wurde entfernt, 
 
 ## Server-Struktur
 
-### Aktuell (carambus2)
-- **API Server**: `api.carambus.de` → `/var/www/carambus2_api/current`
-- **Local Server**: `carambus.de` → `/var/www/carambus2/current`
-
 ### Neu (carambus - Open Source)
 - **API Server**: `newapi.carambus.de` → `/var/www/carambus_api/current`
 - **Local Server**: `carambus.de` → `/var/www/carambus/current`
@@ -87,13 +83,6 @@ sudo systemctl status puma_carambus
 ✅ **Standard** - Normale Rails-Deployment-Pipeline  
 ✅ **Wartbar** - Weniger Konfigurationsdateien  
 ✅ **Zuverlässig** - Bewährtes Capistrano  
-
-## Migration von carambus2
-
-1. **Production Domains verwenden** `api.carambus.de` und `carambus.de`
-2. **Funktionalität verifizieren**
-3. **DNS umstellen** von `api.carambus.de` → `newapi.carambus.de`
-4. **Alte carambus2-Installationen** entfernen
 
 ## Entwicklung
 

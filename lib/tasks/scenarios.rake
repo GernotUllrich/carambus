@@ -2803,9 +2803,8 @@ ENV
       end
     end
 
-    # Step 6.5: One-time migration: Create schema-compliant backup of old production database
-    # This is for migrating from old carambus2 schema to new carambus schema
-    puts "\n💾 Step 6.5: Creating schema-compliant backup for one-time migration..."
+    # Step 6.5: Lokale Daten (id > 50000000) der Produktionsdatenbank schema-konform sichern
+    puts "\n💾 Step 6.5: Creating schema-compliant backup of local data..."
     backup_file = create_schema_compliant_backup(scenario_name)
     if backup_file == :abort
       puts "❌ Lokale Daten des Servers konnten nicht gesichert werden — Abbruch, bevor eine Datenbank gelöscht wird."
@@ -5669,14 +5668,12 @@ ENV
   end
 
   def create_schema_compliant_backup(scenario_name)
-    puts "💾 Creating schema-compliant backup for one-time migration..."
+    puts "💾 Creating schema-compliant backup of local data..."
     puts "   📋 This will:"
-    puts "      1. Download old production database"
+    puts "      1. Download production database"
     puts "      2. Create temporary local copy"
-    puts "      3. Add missing schema columns (region_id, etc.)"
-    puts "      4. Update local records with appropriate values"
-    puts "      5. Extract local data (id > 50000000) with new schema"
-    puts "      6. Clean up temporary database"
+    puts "      3. Extract local data (id > 50000000) with current schema"
+    puts "      4. Clean up temporary database"
 
     config_file = File.join(scenarios_path, scenario_name, 'config.yml')
     unless File.exist?(config_file)
@@ -5701,9 +5698,8 @@ ENV
     backup_file = File.join(backup_dir, "local_data_#{timestamp}.sql")
 
     # Existiert die Produktionsdatenbank ueberhaupt? Bei einem NEU angelegten Szenario nicht —
-    # dann gibt es keine Altdaten zu migrieren und dieser ganze Schritt ist gegenstandslos.
-    # Ohne diese Pruefung lief das Script mit einem LEEREN Dump weiter und meldete
-    # "Old schema detected", weil in einer leeren DB natuerlich keine region_id-Spalte steht.
+    # dann gibt es keine lokalen Daten zu sichern und dieser ganze Schritt ist gegenstandslos.
+    # Ohne diese Pruefung lief das Script mit einem LEEREN Dump weiter.
     puts "\n   📥 Step 1: Downloading production database..."
     db_exists = system(
       "ssh -p #{ssh_port} www-data@#{ssh_host} 'sudo -u postgres psql -lqt' 2>/dev/null " \
@@ -5711,7 +5707,7 @@ ENV
     )
     unless db_exists
       puts "   ℹ️  Datenbank #{production_database} existiert auf #{ssh_host} nicht."
-      puts "      Neues Szenario ⇒ keine Altdaten, keine Migration noetig. Schritt uebersprungen."
+      puts "      Neues Szenario ⇒ keine lokalen Daten zu sichern. Schritt uebersprungen."
       return false
     end
 
@@ -5754,85 +5750,7 @@ ENV
     end
     puts "   ✅ Temporary database loaded"
 
-    puts "\n   🔍 Step 3: Detecting schema mismatches..."
-    # Check if region_id column exists in players table
-    check_region_id = `psql #{temp_database} -t -c "SELECT column_name FROM information_schema.columns WHERE table_name='players' AND column_name='region_id';"`.strip
-    needs_migration = check_region_id.empty?
-
-    puts "   🔍 Debug: region_id check result: '#{check_region_id}' (empty=#{check_region_id.empty?})"
-
-    if needs_migration
-      puts "   ⚠️  Old schema detected (carambus2) - migration required"
-      puts "\n   🔧 Step 4: Adding missing schema columns and updating values..."
-
-      # Write migration SQL to a temp file to avoid escaping issues
-      migration_sql_file = "/tmp/migration_#{timestamp}.sql"
-
-      # List of tables that need both region_id and global_context (all tables with local data)
-      tables_to_migrate = [
-        'clubs',
-        'locations',
-        'players',
-        'tournaments',
-        'tournament_locals',
-        'users',
-        'tables',
-        'table_locals',
-        'settings',
-        'games',
-        'game_participations',
-        'seedings',
-        'versions'
-      ]
-
-      migration_sql = StringIO.new
-      migration_sql.puts "-- Add missing region_id and global_context columns to all local tables"
-
-      tables_to_migrate.each do |table|
-        migration_sql.puts "ALTER TABLE #{table} ADD COLUMN IF NOT EXISTS region_id integer;"
-        migration_sql.puts "ALTER TABLE #{table} ADD COLUMN IF NOT EXISTS global_context boolean;"
-      end
-
-      migration_sql.puts "\n-- Convert users.role from text to integer (if needed)"
-      migration_sql.puts "DO $$"
-      migration_sql.puts "BEGIN"
-      migration_sql.puts "  IF EXISTS (SELECT 1 FROM information_schema.columns WHERE table_name='users' AND column_name='role' AND data_type = 'character varying') THEN"
-      migration_sql.puts "    ALTER TABLE users DROP COLUMN role;"
-      migration_sql.puts "    ALTER TABLE users ADD COLUMN role integer DEFAULT 0;"
-      migration_sql.puts "  ELSIF NOT EXISTS (SELECT 1 FROM information_schema.columns WHERE table_name='users' AND column_name='role') THEN"
-      migration_sql.puts "    ALTER TABLE users ADD COLUMN role integer DEFAULT 0;"
-      migration_sql.puts "  END IF;"
-      migration_sql.puts "END $$;"
-
-      migration_sql.puts "\n-- Update local records (id > 50000000) with appropriate values"
-
-      tables_to_migrate.each do |table|
-        migration_sql.puts "UPDATE #{table} SET region_id = 1, global_context = false WHERE id > 50000000;"
-      end
-
-      migration_sql.puts "\n-- Set default role for local users"
-      migration_sql.puts "UPDATE users SET role = 0 WHERE id > 50000000;"
-
-      File.write(migration_sql_file, migration_sql.string)
-
-      puts "   🔧 Executing migration SQL..."
-      unless system("psql #{temp_database} -f #{migration_sql_file}")
-        puts "   ❌ Failed to migrate schema"
-        File.delete(migration_sql_file)
-        system("dropdb #{temp_database}")
-        File.delete(temp_dump)
-        return false
-      end
-      File.delete(migration_sql_file)
-
-      # Verify migration worked
-      verify_result = `psql #{temp_database} -t -c "SELECT COUNT(*) FROM players WHERE id > 50000000 AND region_id = 1;"`.strip
-      puts "   ✅ Schema migrated successfully - #{verify_result} players updated with region_id = 1"
-    else
-      puts "   ✅ Current schema detected - no migration needed"
-    end
-
-    puts "\n   📤 Step 5: Extracting local data (id > 50000000) with correct schema..."
+    puts "\n   📤 Step 3: Extracting local data (id > 50000000) with correct schema..."
 
     # Define table dependency order (parents first, children last)
     table_dependency_order = [
@@ -5855,7 +5773,7 @@ ENV
 
     # Create SQL file with schema-compliant local data
     File.open(backup_file, 'w') do |f|
-      f.puts "-- Local data backup (ID > 50,000,000) with schema migration applied"
+      f.puts "-- Local data backup (ID > 50,000,000)"
       f.puts "-- Generated: #{Time.current}"
       f.puts "SET session_replication_role = replica;"
       f.puts ""
@@ -5934,7 +5852,7 @@ ENV
       f.puts "SET session_replication_role = DEFAULT;"
     end
 
-    puts "\n   🧹 Step 6: Cleaning up temporary database and files..."
+    puts "\n   🧹 Step 4: Cleaning up temporary database and files..."
     system("dropdb #{temp_database}")
     File.delete(temp_dump)
 
@@ -6132,44 +6050,9 @@ EOF
           exit 0
         fi
         
-        # Temporarily make new columns nullable for old backup compatibility (COPY ignores defaults)
-        echo "🔧 Preparing schema for one-time migration from old backup..."
-        sudo -u postgres psql -d #{production_database} << 'SCHEMA_PREP_EOF'
-          -- Temporarily make new columns nullable to accept old backups
-          ALTER TABLE players ALTER COLUMN region_id DROP NOT NULL;
-          ALTER TABLE tournaments ALTER COLUMN global_context DROP NOT NULL;
-          ALTER TABLE tables ALTER COLUMN region_id DROP NOT NULL;
-          ALTER TABLE games ALTER COLUMN region_id DROP NOT NULL;
-          ALTER TABLE game_participations ALTER COLUMN region_id DROP NOT NULL;
-          ALTER TABLE seedings ALTER COLUMN region_id DROP NOT NULL;
-          ALTER TABLE versions ALTER COLUMN region_id DROP NOT NULL;
-        SCHEMA_PREP_EOF
-        
         # Restore local data (decompress if needed)
         echo "📥 Loading local data into #{production_database}..."
         #{is_gzipped ? "gunzip -c #{temp_backup_path} | sudo -u postgres psql -d #{production_database} 2>&1 | grep -v 'ERROR:  relation' || true" : "sudo -u postgres psql -d #{production_database} < #{temp_backup_path} 2>&1 | grep -v 'ERROR:  relation' || true"}
-        
-        # Fill in missing values for LOCAL records only (id > 50000000) and restore NOT NULL constraints
-        echo "🔧 Updating missing values for local records and restoring schema constraints..."
-        sudo -u postgres psql -d #{production_database} << 'SCHEMA_RESTORE_EOF'
-          -- Fill in default values for new columns where NULL (LOCAL RECORDS ONLY)
-          UPDATE players SET region_id = 1 WHERE region_id IS NULL AND id > 50000000;
-          UPDATE tournaments SET global_context = false WHERE global_context IS NULL AND id > 50000000;
-          UPDATE tables SET region_id = 1 WHERE region_id IS NULL AND id > 50000000;
-          UPDATE games SET region_id = 1 WHERE region_id IS NULL AND id > 50000000;
-          UPDATE game_participations SET region_id = 1 WHERE region_id IS NULL AND id > 50000000;
-          UPDATE seedings SET region_id = 1 WHERE region_id IS NULL AND id > 50000000;
-          -- Note: versions not updated - not necessary for migration
-          
-          -- Restore NOT NULL constraints
-          ALTER TABLE players ALTER COLUMN region_id SET NOT NULL;
-          ALTER TABLE tournaments ALTER COLUMN global_context SET NOT NULL;
-          ALTER TABLE tables ALTER COLUMN region_id SET NOT NULL;
-          ALTER TABLE games ALTER COLUMN region_id SET NOT NULL;
-          ALTER TABLE game_participations ALTER COLUMN region_id SET NOT NULL;
-          ALTER TABLE seedings ALTER COLUMN region_id SET NOT NULL;
-          ALTER TABLE versions ALTER COLUMN region_id SET NOT NULL;
-        SCHEMA_RESTORE_EOF
         
         if [ $? -eq 0 ]; then
           echo "✅ Local data restored successfully"

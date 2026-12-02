@@ -10,13 +10,6 @@ und dieses Projekt folgt [Semantic Versioning](https://semver.org/spec/v2.0.0.ht
 ## [Unreleased]
 
 ### Hinzugefügt
-- **Carambus2 Migration-Feature**
-  - Automatische Schema-Migration von Carambus2 zu aktueller Version
-  - Erkennt alte Schema-Struktur (ohne region_id, global_context)
-  - Konvertiert automatisch beim `prepare_development`
-  - Erstellt schema-kompatibles Backup vor Migration
-  - Dokumentiert in scenario_management.de.md
-
 - **Vereinfachtes Table-Client-Setup** (`bin/setup-table-raspi.sh`)
   - Nur noch 3 Parameter nötig: scenario, current_ip, table_name
   - Club-WLAN aus `config.yml` (production.network.club_wlan)
@@ -70,11 +63,6 @@ und dieses Projekt folgt [Semantic Versioning](https://semver.org/spec/v2.0.0.ht
   - Explizite `/scoreboard` Route für Auto-Login
   - `locale` Parameter bleibt bei Redirect erhalten
   - Scoreboard startet nun immer auf Deutsch
-
-- **Lokale Daten Migration**
-  - Schema-kompatibles Backup bei Carambus2-Migration
-  - Korrekte `region_id` und `global_context` Spalten
-  - Automatische Role-Konvertierung (String → Integer)
 
 - Chromium-Paket-Installation auf neueren Raspberry Pi OS (Debian Trixie/Bookworm)
 - Kompatibilität mit alten (Debian Bullseye) und neuen Raspberry Pi OS Versionen sichergestellt
