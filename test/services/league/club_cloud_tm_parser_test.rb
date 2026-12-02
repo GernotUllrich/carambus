@@ -28,6 +28,38 @@ class League::ClubCloudTmParserTest < ActiveSupport::TestCase
     assert_equal "2026/2027", overview.seasons.first, "Saison-Selektor für den Rollover-Guard des neuen Wegs"
   end
 
+  # --- 56-04a: Landesverband (NBV) — Kopf „Verband", gespiegelte Ligen mit „Quelle" ------------------
+
+  test "LV-Übersicht: 16 NBV-Ligen, erste Liga ist eine DBU-Spiegelung mit Quelle" do
+    overview = P.parse_overview(html("tmpla_overview_nbv.html"))
+
+    assert_equal 16, overview.leagues.size
+    olp = overview.leagues.find { |l| l.cc_id == 357 }
+    assert_equal ["Oberliga - Pool", "OLP", 1, 8, "Pool", "20|0|2026/2027|357"],
+      [olp.name, olp.shortname, olp.staffeln, olp.teams, olp.branch, olp.p]
+    assert_equal 2, overview.leagues.find { |l| l.name == "Kreisklasse - Pool" }.staffeln
+    assert_equal "2026/2027", overview.seasons.first
+
+    first = overview.first_league
+    assert_equal "1. Bundesliga - Pool", first.name
+    assert_includes first.source, "Deutsche Billard-Union"
+    assert_equal [[], [], []], [first.standings, first.teams, first.parties], "Rumpf einer Spiegelung wird nicht gelesen"
+  end
+
+  test "LV-Liga ohne Quelle: Kopf „Verband“, Tabelle, Teams und Partien wie bei der DBU" do
+    league = P.parse_league(html("tmpla_league_nbv_357.html"))
+
+    assert_equal ["Oberliga - Pool", "Pool: Mannschaft", "Pool"], [league.name, league.competition, league.branch]
+    assert_nil league.source
+    assert_equal 8, league.standings.size
+    assert_equal 8, league.teams.size
+    assert_equal 56, league.parties.size
+  end
+
+  test "DBU-Liga (Kopf „Dachverband“) hat keine Quelle" do
+    assert_nil P.parse_league(html("tmpla_league_220.html")).source
+  end
+
   # --- AC-1: Liga-Seite ------------------------------------------------------------------------------
 
   test "Liga-Seite: Kopf, Gesamttabelle und Teams mit Vereins-ID" do

@@ -21,7 +21,7 @@ module League::ClubCloudTmParser
   Team = Data.define(:cc_id, :name, :club_cc_id, :p)
   PartyRow = Data.define(:round_name, :day_seqno, :date, :team_a_name, :team_b_name,
     :club_a_cc_id, :club_b_cc_id, :result, :report_cc_id, :report_p, :remarks)
-  LeaguePage = Data.define(:name, :competition, :branch, :standings, :teams, :parties)
+  LeaguePage = Data.define(:name, :competition, :branch, :standings, :teams, :parties, :source)
   Member = Data.define(:name, :dbu_nr, :status, :rank)
   TeamPage = Data.define(:name, :club_cc_id, :members)
   Game = Data.define(:round_name, :seqno, :discipline, :pos_a, :player_a, :score_a, :score_b, :player_b, :pos_b,
@@ -66,13 +66,24 @@ module League::ClubCloudTmParser
   def parse_league(html)
     doc = doc_for(html)
     require_heading!(doc, "Liga-Seite", /SPIELPLAN/)
-    head = key_values(find_table!(doc, "Liga-Seite (Kopf)", /\ADachverband/))
+    # Kopf: „Dachverband" (DBU) bzw. „Verband" (Landesverbände). „Quelle" = Liga wird von einem anderen
+    # Verband geführt und hier nur gespiegelt (z. B. DBU-Bundesliga in der NBV-Liste, eigene NBV-cc_id).
+    head = key_values(find_table!(doc, "Liga-Seite (Kopf)", /\A(Dachverband|Verband)\b/))
     competition = head["Wettbewerb"] or raise UnexpectedPage, "Liga-Seite: Kopf ohne Wettbewerb"
     name = head["Liga"] or raise UnexpectedPage, "Liga-Seite: Kopf ohne Liga"
 
+    source = head["Quelle"].presence
+    branch = competition.split(":").first.strip
+    # Gespiegelte Liga: Rumpf hat ein anderes Zeilenformat (ohne Berichtsformulare) und gehört dem Quell-Verband —
+    # nicht lesen. Verbraucher müssen `source` prüfen, bevor sie die (leeren) Listen verwenden.
+    if source
+      return LeaguePage.new(name: name, competition: competition, branch: branch,
+        standings: [], teams: [], parties: [], source: source)
+    end
+
     LeaguePage.new(
-      name: name, competition: competition, branch: competition.split(":").first.strip,
-      standings: parse_standings(doc), teams: parse_teams(doc), parties: parse_schedule(doc)
+      name: name, competition: competition, branch: branch,
+      standings: parse_standings(doc), teams: parse_teams(doc), parties: parse_schedule(doc), source: nil
     )
   end
 

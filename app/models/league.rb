@@ -577,32 +577,45 @@ class League < ApplicationRecord
       return
     end
 
-    deep = skipped = deferred = failed = 0
+    deep = skipped = deferred = failed = foreign = 0
     overview.leagues.each_with_index do |entry, ix|
       if entry.staffeln > 1
         Rails.logger.info "===== scrape ===== #{region.shortname} #{entry.name}: #{entry.staffeln} Staffeln — Format im neuen Weg offen, übersprungen"
         next
       end
+      # Erst die Detailseite, dann die Liga: nur sie verrät, ob die Liga dieser Region gehört. Eine „Quelle"
+      # (z. B. DBU-Bundesliga in der NBV-Liste, eigene NBV-cc_id) ist eine Spiegelung — wie im alten Weg nicht übernehmen.
+      page = nil
+      if opts[:league_details]
+        page =
+          if ix.zero? && overview.first_league.name == entry.name
+            overview.first_league
+          elsif budget[:left] < 1
+            budget[:deferred] += 1
+            deferred += 1
+            next
+          else
+            parser.parse_league(client.tm_post("tmpla.php", entry.p))
+          end
+        if page.source
+          foreign += 1
+          Rails.logger.info "===== scrape ===== #{region.shortname} #{entry.name}: Quelle #{page.source.truncate(60)} — übersprungen"
+          next
+        end
+      end
       branch = Branch.find_by_name(entry.branch)
       league = find_or_initialize_cc_league(region, season, entry.cc_id, nil, entry.name, branch, nil)
+      # Nur-Liste (ohne Detailseite): Quelle unbekannt ⇒ keine neuen Ligen, nur bestehende pflegen.
+      next if league.new_record? && page.nil?
+
       league.assign_attributes({shortname: entry.shortname.presence, cc_id: entry.cc_id, discipline: branch}.compact)
       league.source_url ||= client.url_for("tmpla.php", p: entry.p)
       if league.changed?
         league.region_id = region.id
         league.save!
       end
-      next unless opts[:league_details]
+      next unless page
 
-      page =
-        if ix.zero? && overview.first_league.name == entry.name
-          overview.first_league
-        elsif budget[:left] < 1
-          budget[:deferred] += 1
-          deferred += 1
-          next
-        else
-          parser.parse_league(client.tm_post("tmpla.php", entry.p))
-        end
       content = cc_tm_standings_content(page)
       if ScrapeFingerprint.deep?(league, "standings", content)
         stats = League::ClubCloudScraper.new(league: league, **opts.except(:tm_client, :post_budget))
@@ -623,7 +636,7 @@ class League < ApplicationRecord
       Rails.logger.warn "===== scrape ===== #{region.shortname} #{entry.name}: #{e.class.name.demodulize} #{e.message} — Liga übersprungen"
     end
     Rails.logger.info "===== scrape ===== CC-Change-Gate #{region.shortname} (tm): deep=#{deep} skipped_unchanged=#{skipped} " \
-                      "deferred=#{deferred} failed=#{failed}"
+                      "deferred=#{deferred} failed=#{failed} foreign=#{foreign}"
     ScrapeListGuard.warn_if_empty("Leagues #{region.shortname} #{season.name}", overview.leagues.size,
       League.where(season: season, organizer: region).count)
   end

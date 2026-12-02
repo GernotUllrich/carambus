@@ -9,24 +9,30 @@ class LeagueScrapeTmTest < ActiveSupport::TestCase
   BASE = 50_088_000
   P = League::ClubCloudTmParser
 
-  # Liefert Übersicht und Liga 220 aus den Fixtures; jede andere Liga-Seite ist eine Fehlerseite.
+  # Liefert Übersicht und Liga-Seiten aus den Fixtures (Standard: DBU, Liga 220); jede andere Liga-Seite ist eine
+  # Fehlerseite. `pages`: p => Dateiname oder HTML-String.
   class FakeClient
     attr_accessor :budget
     attr_reader :posts
 
-    def initialize(budget)
+    def initialize(budget, overview: "tmpla_overview_empty.html", pages: {"10|0|2026/2027|220" => "tmpla_league_220.html"})
       @budget = budget
+      @overview = overview
+      @pages = pages
       @posts = []
     end
 
     def tm_overview
-      File.read(DIR.join("tmpla_overview_empty.html"))
+      File.read(DIR.join(@overview))
     end
 
     def tm_post(page, p)
       @posts << [page, p]
       @budget[:left] -= 1
-      (p == "10|0|2026/2027|220") ? File.read(DIR.join("tmpla_league_220.html")) : "Forbidden"
+      body = @pages[p]
+      return "Forbidden" unless body
+
+      body.end_with?(".html") ? File.read(DIR.join(body)) : body
     end
 
     def url_for(page, **params) = "https://billard-union.net/#{page}?#{params.to_query}"
@@ -44,9 +50,9 @@ class LeagueScrapeTmTest < ActiveSupport::TestCase
     @club_of_team = league_220.teams.to_h { |t| [t.name, @clubs[t.club_cc_id]] }
   end
 
-  def run_tm(budget = {left: 100, deferred: 0})
-    client = FakeClient.new(budget)
-    League.scrape_leagues_from_cc_tm(@region, @season, league_details: true, tm_client: client, post_budget: budget)
+  def run_tm(budget = {left: 100, deferred: 0}, region: @region, details: true, **client_opts)
+    client = FakeClient.new(budget, **client_opts)
+    League.scrape_leagues_from_cc_tm(region, @season, league_details: details, tm_client: client, post_budget: budget)
     client
   end
 
@@ -72,8 +78,10 @@ class LeagueScrapeTmTest < ActiveSupport::TestCase
   test "Ligen, Teams und Partien aus den tm-Seiten" do
     run_tm
 
+    # Angelegt wird nur, was eine lesbare Detailseite hat (56-04a): 196 (erste Liga der Übersicht) und 220;
+    # die übrigen 16 liefern im Fake eine Fehlerseite.
     leagues = League.where(organizer: @region, season: @season)
-    assert_equal 18, leagues.count
+    assert_equal [196, 220], leagues.pluck(:cc_id).sort
     l = league_220
     assert_equal ["BL3B", "Karambol"], [l.shortname, l.discipline&.name]
     assert_equal 10, l.league_teams.count
@@ -140,6 +148,25 @@ class LeagueScrapeTmTest < ActiveSupport::TestCase
     assert_equal [["tmpla.php", "10|0|2026/2027|220"]], client.posts.select { |_, p| p.end_with?("|220") }
   end
 
+  test "Heim/Gast in der CC getauscht: Partie ohne Bericht wird umgedreht statt dupliziert" do
+    l = League.create!(id: BASE + 50, name: "1. Bundesliga - Dreiband", shortname: "BL3B", cc_id: 220, organizer: @region, season: @season)
+    buer = l.league_teams.create!(id: BASE + 51, name: "BC GT Buer 1", club: @club_of_team["BC GT Buer 1"])
+    mag = l.league_teams.create!(id: BASE + 52, name: "1. BC Magdeburg 1", club: @club_of_team["1. BC Magdeburg 1"])
+    # Bestand: Spieltag 3 Hinrunde als Magdeburg – Buer, noch ohne Bericht; die CC führt Buer – Magdeburg (9220)
+    old = l.parties.create!(id: BASE + 53, day_seqno: 3, round_name: "Hinrunde", league_team_a: mag,
+      league_team_b: buer, host_league_team: mag, data: {"result" => ":"})
+    # Mit Bericht (cc_id gesetzt) wird nie umgedreht — anderes Paar, anderer Spieltag, als Kontrolle
+    kept = l.parties.create!(id: BASE + 54, cc_id: 1, day_seqno: 99, round_name: "Hinrunde", league_team_a: mag,
+      league_team_b: buer, host_league_team: mag)
+
+    run_tm
+    assert_equal 1, l.parties.where(day_seqno: 3, round_name: "Hinrunde").where(league_team_a: [buer, mag], league_team_b: [buer, mag]).count,
+      "keine Dublette"
+    old.reload
+    assert_equal [buer, mag, buer, 9220, "3:5"], [old.league_team_a, old.league_team_b, old.host_league_team, old.cc_id, old.data["result"]]
+    assert_equal [mag, buer], [kept.reload.league_team_a, kept.league_team_b]
+  end
+
   test "Schreibmethode selbst idempotent (ohne Gate): zweiter Durchlauf derselben Seite erzeugt 0 Versionen" do
     run_tm
     page = P.parse_league(File.read(DIR.join("tmpla_league_220.html")))
@@ -148,6 +175,62 @@ class LeagueScrapeTmTest < ActiveSupport::TestCase
     before = PaperTrail::Version.count
     scraper.scrape_from_tm_page(page, league_url: "https://billard-union.net/tmpla.php?p=10%7C0%7C2026%2F2027%7C220")
     assert_equal 0, PaperTrail::Version.count - before
+  end
+
+  # --- 56-04a: Landesverband, Quelle-Ligen, Freilos ----------------------------------------------------
+
+  NBV_357 = "20|0|2026/2027|357"
+
+  def nbv_region
+    Region.create!(id: BASE + 40, name: "NBV tm-Test", shortname: "NBVTM", cc_id: 20, public_cc_url_base: "https://ndbv.test/")
+  end
+
+  test "LV: Liga mit Quelle (354, DBU-Spiegelung) wird nicht angelegt, eigene Liga 357 schon" do
+    nbv = nbv_region
+    client = run_tm(region: nbv, overview: "tmpla_overview_nbv.html", pages: {NBV_357 => "tmpla_league_nbv_357.html"})
+
+    assert_nil League.find_by(cc_id: 354, organizer: nbv, season: @season), "Spiegelung nicht übernommen"
+    l357 = League.find_by(cc_id: 357, organizer: nbv, season: @season)
+    assert l357, "LV-eigene Liga angelegt"
+    assert_equal ["OLP", nbv.id], [l357.shortname, l357.region_id]
+    assert_includes l357.source_url, "tmpla.php"
+    assert_equal [357], League.where(organizer: nbv, season: @season).pluck(:cc_id), "Fehlerseiten legen nichts an"
+    refute client.posts.any? { |_, p| p.end_with?("|354") }, "354 kommt aus der Übersicht, kein eigener POST"
+    refute client.posts.any? { |_, p| p.end_with?("|362") }, "Kreisklasse (2 Staffeln) bleibt übersprungen"
+  end
+
+  test "LV, nur Liste (ohne Detailseiten): keine neuen Ligen, bestehende werden gepflegt" do
+    nbv = nbv_region
+    existing = League.create!(id: BASE + 41, name: "Oberliga - Pool", shortname: "OL", cc_id: 357, organizer: nbv, season: @season)
+
+    client = run_tm(region: nbv, details: false, overview: "tmpla_overview_nbv.html")
+    assert_empty client.posts
+    assert_equal [existing.id], League.where(organizer: nbv, season: @season).pluck(:id)
+    assert_equal "OLP", existing.reload.shortname
+  end
+
+  test "Freilos-Partie: keine Party, nicht übersprungen ⇒ Gate committet" do
+    doc = Nokogiri::HTML(File.read(DIR.join("tmpla_league_220.html")))
+    row = doc.css("tr").find { |tr| tr.css("> td").size >= 8 && tr.css("> td")[6].text.strip == "1. BC Magdeburg 1" }
+    row.css("> td")[6].content = "FREILOS"
+    row.css("> td")[5].inner_html = ""
+
+    run_tm(pages: {"10|0|2026/2027|220" => doc.to_html})
+    l = league_220
+    assert_nil l.league_teams.find_by(name: "FREILOS"), "kein Pseudo-Team"
+    assert_equal 89, l.parties.count, "Freilos-Zeile ohne Party"
+    assert ScrapeFingerprint.where(scope: "standings", fingerprintable: l).exists?, "Gate committet"
+  end
+
+  test "Freilos zählt nicht als übersprungen, ein unbekanntes Team weiterhin (Gate bleibt offen)" do
+    run_tm
+    page = P.parse_league(File.read(DIR.join("tmpla_league_220.html")))
+    bye = page.parties.first.with(team_b_name: "FREILOS", club_b_cc_id: 9000)
+    unknown = page.parties.second.with(team_b_name: "Landesauswahl X", club_b_cc_id: 101)
+    page = page.with(parties: [bye, unknown] + page.parties.drop(2))
+
+    stats = League::ClubCloudScraper.new(league: league_220, league_details: true).scrape_from_tm_page(page)
+    assert_equal [1, 1], [stats[:byes], stats[:skipped]]
   end
 
   # --- AC-4 -----------------------------------------------------------------------------------------
@@ -159,7 +242,7 @@ class LeagueScrapeTmTest < ActiveSupport::TestCase
     assert_equal 2, client.posts.size, "2 POSTs, dann verschoben"
     assert_equal 0, budget[:left]
     assert budget[:deferred].positive?
-    assert_equal 0, league_220.parties.count, "Liga 220 kam nicht mehr dran"
+    assert_nil league_220, "Liga 220 kam nicht mehr dran — verschoben und (56-04a) auch nicht angelegt"
     # Die beiden abgerufenen Ligen lieferten 'Forbidden' ⇒ UnexpectedPage ⇒ keine Partien, kein Fingerprint
     refute ScrapeFingerprint.where(scope: "standings", fingerprintable: League.where(cc_id: [197, 198], organizer: @region).to_a).exists?
   end

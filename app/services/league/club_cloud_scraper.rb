@@ -32,12 +32,14 @@ class League::ClubCloudScraper < ApplicationService
     team_cc_ids = page.teams.to_h { |t| [t.name, t.cc_id] }
     pairs = page.teams.map { |t| [t.name, t.club_cc_id] } +
       page.parties.flat_map { |r| [[r.team_a_name, r.club_a_cc_id], [r.team_b_name, r.club_b_cc_id]] }
-    teams = pairs.uniq(&:first).filter_map do |name, club_cc_id|
+    teams = pairs.uniq(&:first).reject { |name, _| tm_bye?(name) }.filter_map do |name, club_cc_id|
       team = tm_league_team(name, club_cc_id, team_cc_ids[name])
       [name, team] if team
     end.to_h
-    skipped = page.parties.count { |row| tm_party(row, teams) == :skipped }
-    {teams: teams.size, parties: page.parties.size, skipped: skipped}
+    outcomes = page.parties.map { |row| tm_party(row, teams) }
+    byes = outcomes.count(:bye)
+    Rails.logger.info "==== scrape ==== #{@league.name}: #{byes} Freilos-Partien — keine Party" if byes.positive?
+    {teams: teams.size, parties: page.parties.size, skipped: outcomes.count(:skipped), byes: byes}
   end
 
   private
@@ -65,7 +67,12 @@ class League::ClubCloudScraper < ApplicationService
     team
   end
 
+  # Freilos (Pokal-Spielpläne): Pseudo-Gegner, keine Partie — weder Team anlegen noch als „übersprungen" zählen.
+  def tm_bye?(name) = name.to_s.strip.match?(/\AFREILOS\z/i)
+
   def tm_party(row, teams)
+    return :bye if tm_bye?(row.team_a_name) || tm_bye?(row.team_b_name)
+
     team_a = teams[row.team_a_name]
     team_b = teams[row.team_b_name]
     unless team_a && team_b
@@ -76,9 +83,14 @@ class League::ClubCloudScraper < ApplicationService
     party = @league.parties.where(day_seqno: row.day_seqno, round_name: row.round_name,
       league_team_a: team_a, league_team_b: team_b).first
     party ||= @league.parties.where(cc_id: row.report_cc_id).first
-    party ||= @league.parties.new(host_league_team: team_a)
+    # CC hat Heim/Gast getauscht (Spielplanänderung): gleicher Spieltag + Runde, Teams vertauscht, noch ohne
+    # Bericht (cc_id leer) ⇒ dieselbe Begegnung, nicht neu anlegen. Ein Team spielt je Spieltag nur einmal.
+    swapped = party.nil? && @league.parties.where(day_seqno: row.day_seqno, round_name: row.round_name,
+      league_team_a: team_b, league_team_b: team_a, cc_id: nil).first
+    party ||= swapped || @league.parties.new(host_league_team: team_a)
     attrs = {day_seqno: row.day_seqno, round_name: row.round_name, league_team_a: team_a, league_team_b: team_b,
              cc_id: row.report_cc_id, date: row.date, source_url: @league_url}.compact
+    attrs[:host_league_team] = team_a if swapped
     attrs[:data] = (party.data || {}).merge("result" => row.result) if row.result.present?
     attrs[:remarks] = {remarks: row.remarks} if row.remarks.present?
     party.assign_attributes(attrs)
