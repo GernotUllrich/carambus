@@ -5091,10 +5091,18 @@ ENV
       return false
     end
 
-    # Pruefung erst NACH chown: logrotate ignoriert Konfigurationen, die nicht root gehoeren
-    install_cmd = "sudo mv #{remote_tmp} #{target} && sudo chown root:root #{target} && sudo chmod 644 #{target} && sudo logrotate -d #{target} >/dev/null 2>&1"
+    # 2026-12-02 (bc-wedel): Eine von Hand angelegte /etc/logrotate.d/carambus-rails deckte
+    # /var/www/carambus_bcw/shared/log/*.log schon ab. logrotate meldet die Ueberschneidung mit
+    # unserem Glob als "duplicate log entry" (exit 1). Altdatei nach /var/backups verschieben.
+    legacy = "/etc/logrotate.d/carambus-rails"
+    retire_cmd = "if [ -f #{legacy} ]; then sudo mv #{legacy} /var/backups/logrotate.d-carambus-rails.$(date +%Y%m%d).bak; fi"
+
+    # Pruefung erst NACH chown: logrotate ignoriert Konfigurationen, die nicht root gehoeren.
+    # Gegen die Gesamtkonfiguration pruefen: Ueberschneidungen mit anderen Dateien in
+    # /etc/logrotate.d sieht "logrotate -d #{target}" allein nicht.
+    install_cmd = "#{retire_cmd} && sudo mv #{remote_tmp} #{target} && sudo chown root:root #{target} && sudo chmod 644 #{target} && sudo logrotate -d /etc/logrotate.conf >/dev/null 2>&1"
     unless system("ssh -p #{ssh_port} www-data@#{ssh_host} '#{install_cmd}'")
-      puts "   ❌ Failed to install #{target} — check: sudo logrotate -d #{target}"
+      puts "   ❌ Failed to install #{target} — check: sudo logrotate -d /etc/logrotate.conf 2>&1 | grep ^error"
       return false
     end
 
