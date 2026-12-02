@@ -357,6 +357,25 @@ Ein blinder `to_i`-Vergleich behandelt „kein Wert" wie „Wert 0". Bei Rundenv
 **Ausweg:** zuerst `present?` bzw. `blank?` prüfen, dann vergleichen.
 **Beleg:** `app/controllers/tournament_monitors_controller.rb:356`.
 
+### `where(schluessel: nil)` findet etwas
+
+Ein Lookup mit einem fehlenden Schlüssel schlägt nicht fehl. ActiveRecord macht aus
+`where(cc_id: nil)` die Bedingung `cc_id IS NULL`, und `.first` liefert dann irgendeinen Datensatz
+ohne diesen Schlüssel. Folgt darauf `club.blank? ⇒ überspringen`, greift die Absicherung nie. Der
+Zufallstreffer wird verknüpft und gespeichert, auf der Authority auch repliziert.
+
+**Beleg:** Liga-Scrape über `tm*.php`, Nacht 01./02.12.2026. Die CC führt „Spielfrei“ (Liga mit
+ungerader Teamzahl) als Mannschaft ohne Vereinswappen. Daraufhin suchte
+`League::ClubCloudScraper#tm_league_team` mit `Club.where(cc_id: nil, region_id: …)`. Ergebnis:
+Teams „Spielfrei“ an Platzhalter-Vereinen ohne `cc_id`, samt ihrer Partien. Verborgen blieb es,
+weil in der Test-Fixture das Team „BC International 1“ (eigenes Team-Logo statt Wappen) im
+Testaufbau einen Verein mit `cc_id` nil bekam. Der Test war nur dank des Fehlers grün.
+
+**Ausweg:** Nur mit vorhandenem Schlüssel suchen (`if key.present?`). Fehlt er, gilt der Datensatz
+als nicht auffindbar. Zum Test gehört ein Köder-Datensatz mit `NULL` im Schlüssel. Fix: `52cc4bb1`
+(`app/services/league/club_cloud_scraper.rb:52`). Bereinigung: Authority-destroy derselben Teams
+und Partien, damit die Löschung repliziert.
+
 ### Ein Scraper, der „nicht gelesen“ als „leer“ speichert, löscht Daten
 
 Wird ein Scraper fehlertolerant gemacht, liest er bei einer fehlenden Quelle weiter und lässt den
