@@ -158,13 +158,13 @@ class GameProtocolConfirmButtonTest < ActionDispatch::IntegrationTest
       "Der Reflex laedt den Monitor ueber data-id"
 
     # ⚠️ Spec-Korrektur 2026-09-23: NICHT auf table-monitor#undo verdrahten. Das ruft
-    # TableMonitor#undo (table_monitor.rb:1482) — eine eigene Methode, die das gleichnamige
-    # AASM-Ereignis UEBERSCHATTET und die letzte EINGABE zurueticknimmt statt des Zustands.
+    # TableMonitor#undo_last_input — die letzte EINGABE zurueck statt des Zustands (bis Plan 32-01
+    # hiess die Methode `undo` und ueberdeckte das gleichnamige AASM-Ereignis).
     # Am Display belegt: state blieb set_over, playera.result fiel von 21 auf 20.
     refute doc.at_css("[data-action='click->table-monitor#undo']"),
       "table-monitor#undo ist das Eingabe-Undo, nicht der Rueckweg ins Spiel. Diese Zeile ist " \
       "die einzige automatische Wache gegen den Fehler, der am 2026-09-23 eine Runde gekostet " \
-      "hat — ein Test der Methode selbst scheitert an der Fixture (TableMonitor#undo braucht " \
+      "hat — ein Test der Methode selbst scheitert an der Fixture (undo_last_input braucht " \
       "current_inning und PaperTrail-Versionen)."
   end
 
@@ -217,8 +217,8 @@ class GameProtocolConfirmButtonTest < ActionDispatch::IntegrationTest
   #
   # Diese Pruefung fehlte in der ersten Fassung von Plan 27-01, und genau deshalb war der
   # erste Entwurf gruen und funktionierte trotzdem nicht: er pruefte nur Markup. Verdrahtet
-  # war er auf TableMonitor#undo — die ueberschattende Methode, die die letzte Eingabe
-  # zuruecknimmt. Der Zustand blieb set_over, die before_save-Invariante zwang
+  # war er auf TableMonitor#undo — damals die ueberdeckende Methode (heute undo_last_input), die
+  # die letzte Eingabe zuruecknimmt. Der Zustand blieb set_over, die before_save-Invariante zwang
   # protocol_final sofort wieder herbei, der Editor sprang zurueck.
   # ---------------------------------------------------------------
   test "T6: der Rueckweg bringt den Monitor nach playing und gibt das Panel frei" do
@@ -243,33 +243,40 @@ class GameProtocolConfirmButtonTest < ActionDispatch::IntegrationTest
       "verlassen ist — der Reflex muss daran nicht drehen"
 
     # ⚠️ GRENZE DIESES TESTS: geprueft ist hier nur der ZUSTANDSWECHSEL. Der Reflex nimmt
-    # zusaetzlich die letzte Eingabe zurueck (`@table_monitor.undo`) — das laesst sich mit
-    # dieser schlanken Fixture nicht pruefen: `TableMonitor#undo` (:1482) braucht
-    # `data["current_inning"]` und PaperTrail-Versionen und wirft sonst ausserhalb von
-    # production (:1549). Diese Haelfte ist am Display belegt (Betreiber, 2026-09-23) und im
+    # zusaetzlich die letzte Eingabe zurueck (`undo_last_input`) — das laesst sich mit
+    # dieser schlanken Fixture nicht pruefen: die Methode braucht `data["current_inning"]`
+    # und wirft sonst ausserhalb von production. Charakterisiert in table_monitor_char_test.rb. Diese Haelfte ist am Display belegt (Betreiber, 2026-09-23) und im
     # Reflex gegen Fehlschlag abgesichert.
   end
 
   # ---------------------------------------------------------------
-  # T7 (AC-2c): Bei Satzspielen wird der Rueckweg nicht angeboten.
+  # T7 (Plan 31-01, vorher AC-2c aus 27): Auch bei Satzspielen wird der Rueckweg angeboten.
   #
-  # result_recorder.rb:477-480 schreibt dort beim Satzende zusaetzlich
-  # perform_save_current_set nach data["sets"]. Ein Zurueck muesste den gespeicherten Satz
-  # mitnehmen — eigene Frage, bewusst ausserhalb dieser Phase.
+  # Dort steht der Matchball-Frame beim Protokoll schon in data["sets"]
+  # (result_recorder.rb, Satzspiel-Zweig); der Reflex nimmt ihn mit zurueck
+  # (GameProtocolReflex#back_to_game_after_frame_end). Bis 31-01 fehlte der Knopf hier.
   # ---------------------------------------------------------------
-  test "T7: bei einem Satzspiel erscheint kein Rueckweg" do
+  test "T7: bei einem Satzspiel erscheint der Rueckweg, verdrahtet auf back_to_game" do
     prepare_final(result_a: 2, result_b: 1, current_element: "protocol_final")
-    # simple_set_game? (table_monitor.rb:1859) verlangt free_game_form "pool" (und eine
-    # Disziplin ungleich "14.1 endlos") oder "snooker".
+    # simple_set_game? verlangt free_game_form "pool" (und eine Disziplin ungleich
+    # "14.1 endlos") oder "snooker".
     @tm.update!(data: @tm.data.merge(
       "free_game_form" => "pool",
       "sets_to_win" => 3,
       "sets" => [{"Ergebnis1" => 1, "Ergebnis2" => 0}]
     ))
+    # update! loest die before_save-Invariante aus und gibt protocol_final frei, solange der
+    # Monitor nicht in set_over steht — bis 31-01 bestand T7 deshalb leer (kein Final-Modus,
+    # also nie ein Knopf). Zustand hier wie am Matchende festschreiben.
+    @tm.update_columns(state: "set_over", panel_state: "protocol_final")
     @tm.reload
     assert @tm.simple_set_game?, "VORBEDINGUNG: der Monitor muss ein Satzspiel sein"
+    assert_equal "protocol_final", @tm.panel_state, "VORBEDINGUNG: das Modal ist im Final-Modus"
 
-    refute render_modal.at_css("[data-reflex='click->GameProtocolReflex#back_to_game']"),
-      "Bei Satzspielen ist ein Zurueck nicht folgenlos (data[\"sets\" ] wurde schon geschrieben)"
+    doc = render_modal
+    assert doc.at_css("[data-reflex='click->GameProtocolReflex#back_to_game']"),
+      "Seit 31-01 auch bei Satzspielen — der Frame wird im Reflex zurueckgenommen"
+    refute doc.at_css("[data-action='click->table-monitor#undo']"),
+      "nie auf table-monitor#undo: dessen Satzspiel-Zweig verwirft per PaperTrail den ganzen Frame"
   end
 end

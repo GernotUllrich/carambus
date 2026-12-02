@@ -158,6 +158,90 @@ class League::ClubCloudScraperTest < ActiveSupport::TestCase
     Club.create!(id: next_id, name: name, shortname: name, cc_id: cc_id, region: regions(:nbv))
   end
 
+  # BLVN 2022/23: verein-details.php liefert für aufgelöste Vereine HTTP 410 ohne Tabelle. Früher brach
+  # daran der ganze Liga-Scrape vor den Partien ab (`css` auf nil) — 15 von 18 Ligen blieben fast leer.
+  test "parse_linked_teams übersteht eine fehlende Vereinsseite (HTTP 410)" do
+    league = pool_league(31)
+    club = nbv_club(3065, "BC Weg")
+    team_page = "<html><body><aside><section><table></table><table></table>" \
+      "<table><tr><td><a href='verein-details.php?p=19---3065'>BC Weg</a></td></tr></table></section></aside></body></html>"
+    stub_request(:get, "#{CC_BASE}sb_mannschaft.php?p=19--2022/2023-31-0-175").to_return(status: 200, body: team_page)
+    stub_request(:get, "#{CC_BASE}verein-details.php?p=19---3065").to_return(status: 410, body: "")
+    scraper = scraper_for(league, nil)
+    scraper.instance_variable_set(:@clubs_cache, [])
+    scraper.instance_variable_set(:@league_teams_cache, [])
+
+    scraper.send(:parse_linked_teams, [["BC Weg 1", "sb_mannschaft.php?p=19--2022/2023-31-0-175"]], CC_BASE)
+
+    team = league.league_teams.find_by(cc_id: 175)
+    assert team, "Team trotz fehlender Vereinsseite angelegt"
+    assert_equal club.id, team.club_id
+  end
+
+  # DBU-Rescrape 2026-11-25: Auf billard-union.net übernimmt der Scraper die DBU-Nr. von der Vereinsseite.
+  # Bei HTTP 410 blieb sie nil und wurde trotzdem geschrieben — 34 Vereine verloren ihre dbu_nr.
+  DBU_BASE = "https://billard-union.net/"
+
+  def dbu_team_page(club_cc_id)
+    "<html><body><aside><section><table></table><table></table>" \
+      "<table><tr><td><a href='verein-details.php?p=10---#{club_cc_id}'>BC Dbu</a></td></tr></table></section></aside></body></html>"
+  end
+
+  test "parse_linked_teams lässt die dbu_nr stehen, wenn die DBU-Vereinsseite fehlt (HTTP 410)" do
+    league = pool_league(51)
+    club = Club.create!(id: next_id, name: "BC Dbu", shortname: "BC Dbu", dbu_nr: 1851, region: regions(:nbv))
+    stub_request(:get, "#{DBU_BASE}sb_mannschaft.php?p=10--2022/2023-51-0-185").to_return(status: 200, body: dbu_team_page(1851))
+    stub_request(:get, "#{DBU_BASE}verein-details.php?p=10---1851").to_return(status: 410, body: "")
+    scraper = scraper_for(league, nil)
+    scraper.instance_variable_set(:@clubs_cache, [])
+    scraper.instance_variable_set(:@league_teams_cache, [])
+
+    scraper.send(:parse_linked_teams, [["BC Dbu 1", "sb_mannschaft.php?p=10--2022/2023-51-0-185"]], DBU_BASE)
+
+    assert_equal 1851, club.reload.dbu_nr
+    assert_equal club.id, league.league_teams.find_by(cc_id: 185)&.club_id
+  end
+
+  test "parse_linked_teams übernimmt eine gelesene DBU-Nr. weiterhin" do
+    league = pool_league(52)
+    club = Club.create!(id: next_id, name: "BC Dbu", shortname: "BC Dbu", region: regions(:nbv))
+    club_page = "<html><body><aside><section><table><tr><td>DBU-Nr.</td><td>1852</td></tr></table></section></aside></body></html>"
+    stub_request(:get, "#{DBU_BASE}sb_mannschaft.php?p=10--2022/2023-52-0-186").to_return(status: 200, body: dbu_team_page(1852))
+    stub_request(:get, "#{DBU_BASE}verein-details.php?p=10---1852").to_return(status: 200, body: club_page)
+    scraper = scraper_for(league, nil)
+    scraper.instance_variable_set(:@clubs_cache, [])
+    scraper.instance_variable_set(:@league_teams_cache, [])
+
+    scraper.send(:parse_linked_teams, [["BC Dbu 1", "sb_mannschaft.php?p=10--2022/2023-52-0-186"]], DBU_BASE)
+
+    assert_equal 1852, club.reload.dbu_nr
+  end
+
+  # BLVN 2022/23: Spielernamen mit Tabulatoren; ein unbekannter Spieler brach früher (raise) die ganze Liga ab.
+  test "parse_linked_teams bereinigt Namen, nimmt Namens-Treffer nur eindeutig und überspringt Unbekannte" do
+    league = pool_league(41)
+    club = nbv_club(3070, "PBC Nord")
+    unique = Player.create!(id: next_id, firstname: "Richard", lastname: "Degenhardt")
+    twins = 2.times.map { Player.create!(id: next_id, firstname: "Jan", lastname: "Fischer") }
+    row = ->(name, nr) { "<tr><td><a href='#'>x</a></td><td><a href='sb_spieler.php?p=19--2022/2023-41-#{nr}'>#{name}</a></td></tr>" }
+    team_page = "<html><body><aside><section><table></table><table></table><table>" \
+      "<tr><td><a href='verein-details.php?p=19---3070'>PBC Nord</a></td></tr>" +
+      row.call("Richard\t\t\t Degenhardt", 10238) + row.call("Jan\t\t Fischer", 10342) + row.call("Rainald Lamping", 10746) +
+      "</table></section></aside></body></html>"
+    stub_request(:get, "#{CC_BASE}sb_mannschaft.php?p=19--2022/2023-41-0-176").to_return(status: 200, body: team_page)
+    stub_request(:get, "#{CC_BASE}verein-details.php?p=19---3070").to_return(status: 410, body: "")
+    scraper = scraper_for(league, nil)
+    scraper.instance_variable_set(:@clubs_cache, [])
+    scraper.instance_variable_set(:@league_teams_cache, [])
+
+    scraper.send(:parse_linked_teams, [["PBC Nord 1", "sb_mannschaft.php?p=19--2022/2023-41-0-176"]], CC_BASE)
+
+    team = league.league_teams.find_by!(cc_id: 176)
+    assert_equal club.id, team.club_id
+    assert_equal [unique.id], Seeding.where(league_team: team).pluck(:player_id), "nur der eindeutige Spieler"
+    assert_nil twins.first.reload.cc_id, "Namensvetter bekommt keine fremde cc_id"
+  end
+
   test "add_schedule_teams legt fehlende Teams aus dem Spielplan an (Teil-Tabelle)" do
     league = pool_league(357)
     pinneberg = nbv_club(1004, "1. PBV Pinneberg")
@@ -181,5 +265,23 @@ class League::ClubCloudScraperTest < ActiveSupport::TestCase
     scraper.instance_variable_set(:@league_teams_cache, [known])
     scraper.send(:add_schedule_teams, cc_doc("ndbv_spielplan_oberliga_pool_2026_27"))
     assert_equal 3, league.league_teams.count
+  end
+
+  # Doppelmitgliedschaft (2026-11-25: „Team 1.PBC Mahlow 2: Verein cc_id 11208 unbekannt — übersprungen“):
+  # Der Verein ist anderswo beheimatet, seine NBV-cc_id steht nur in ClubCcEntry.
+  test "add_schedule_teams findet einen anderswo beheimateten Verein über ClubCcEntry" do
+    league = pool_league(358)
+    home = Region.create!(name: "Heimatverband e.V.", shortname: "HOMV", cc_id: 22, public_cc_url_base: "https://home-cc.example/")
+    queue = Club.create!(id: next_id, name: "BC Queue Hamburg", shortname: "BC Queue Hamburg", cc_id: 2739, region: home)
+    ClubCcEntry.record!(queue, regions(:nbv), 1009)
+    scraper = scraper_for(league, nil)
+    scraper.instance_variable_set(:@region_id, regions(:nbv).id)
+    scraper.instance_variable_set(:@league_teams_cache, [])
+
+    scraper.send(:add_schedule_teams, cc_doc("ndbv_spielplan_oberliga_pool_2026_27"))
+
+    team = league.league_teams.find_by!(name: "BC Queue Hamburg 3")
+    assert_equal queue.id, team.club_id
+    assert_equal 2739, queue.reload.cc_id, "Heimat-cc_id bleibt"
   end
 end

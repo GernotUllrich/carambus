@@ -530,30 +530,60 @@ image/webp,image/apng,*/*;q=0.8,application/signed-exchange;v=b3;q=0.9"
   # Rollover-Guard (CC-Incident 2026-07-16): ClubCloud liefert bei einer Saison, die der Tenant
   # noch nicht im Saison-Selektor anbietet, Daten einer ANDEREN Saison zurück — die Links tragen
   # dabei trotzdem die angefragte Saison, sodass der season_name-Filter im Scrape NICHT schützt.
-  # Deshalb: Region/Saison nur scrapen, wenn der Selektor (select name="s" in sb_spielplan.php)
+  # Deshalb: Region/Saison nur scrapen, wenn der Selektor (select name="s") der jeweiligen Seite
   # die Saison tatsächlich enthält. Fail-closed: Selektor nicht lesbar/nicht vorhanden → false.
-  def cc_season_available?(season)
-    cc_selector_seasons.to_a.include?(season.name)
+  # Ligen prüfen sb_spielplan.php (Default), Turniere ihre eigene Seite sb_meisterschaft.php — seit
+  # 28./29.11.2026 liefert sb_spielplan.php regionsweise 403, sb_meisterschaft.php weiter 200.
+  def cc_season_available?(season, page: "sb_spielplan.php")
+    cc_selector_seasons(page).to_a.include?(season.name)
   end
 
-  # Saison-Optionen aus dem CC-Saison-Selektor. Bewusst OHNE Query-Params: sb_spielplan.php?f=999
-  # liefert auf den meisten Tenants (NBV, DBU, BVNR, …) eine leere Fehlerseite ohne Selektor —
-  # nur die parameterlose Default-Seite trägt den Selektor überall (15–65 KB, akzeptabel leicht).
-  # Memoisiert je Instanz (ein Fetch pro Scrape-Lauf); nil bei Fehler/fehlendem Selektor.
-  def cc_selector_seasons
-    return @cc_selector_seasons if defined?(@cc_selector_seasons)
-    @cc_selector_seasons =
+  # Saison-Optionen aus dem CC-Saison-Selektor einer Seite. Bewusst OHNE Query-Params:
+  # sb_spielplan.php?f=999 liefert auf den meisten Tenants (NBV, DBU, BVNR, …) eine leere Fehlerseite
+  # ohne Selektor — die parameterlose Default-Seite trägt den Selektor (sb_meisterschaft.php am
+  # 29.11.2026 bei DBU/BVBW/NBV im Browser geprüft). Memoisiert je Instanz und Seite (ein Fetch pro
+  # Seite und Scrape-Lauf); nil bei Fehler/fehlendem Selektor.
+  def cc_selector_seasons(page = "sb_spielplan.php")
+    @cc_selector_seasons ||= {}
+    @cc_selector_http_codes ||= {}
+    return @cc_selector_seasons[page] if @cc_selector_seasons.key?(page)
+
+    @cc_selector_seasons[page] =
       if public_cc_url_base.blank?
         nil
       else
-        html = League.cc_http_get("#{public_cc_url_base}sb_spielplan.php")
+        @cc_selector_http_codes[page], html = League.cc_http_get_with_status("#{public_cc_url_base}#{page}")
         doc = Nokogiri::HTML(html)
         doc.css('select[name="s"] option').map { |o| o["value"].to_s.strip }.reject(&:empty?).presence
       end
   rescue => e
-    Rails.logger.warn "===== scrape ===== Region #{shortname}: CC-Saison-Selektor nicht lesbar " \
+    Rails.logger.warn "===== scrape ===== Region #{shortname}: CC-Saison-Selektor (#{page}) nicht lesbar " \
                       "(#{e.class}: #{e.message}) — fail-closed, Scrape wird übersprungen"
-    @cc_selector_seasons = nil
+    @cc_selector_seasons[page] = nil
+  end
+
+  # Warum der Rollover-Guard greift — für die Log-Zeile der Aufrufer. Seit 28./29.11.2026 liefert
+  # sb_spielplan.php regionsweise HTTP 403 (Liga-Seiten → tm*.php per POST); ohne diese Unterscheidung
+  # stünde im Log „Saison fehlt im Selektor" und der Seitenumbau sähe aus wie ein Saison-Rollover.
+  def cc_season_guard_reason(season, page: "sb_spielplan.php")
+    code = @cc_selector_http_codes&.[](page)
+    if code && !code.between?(200, 299)
+      hint = (page == "sb_spielplan.php") ? "CC-Seite umgebaut (Liga-Seiten → tm*.php per POST)" : "CC-Seite umgebaut?"
+      "#{page} liefert HTTP #{code} — #{hint}, kein Saison-Rollover"
+    else
+      "Saison #{season.name} nicht im CC-Saison-Selektor (#{page})"
+    end
+  end
+
+  # Liga-Seiten dieser Region nur noch per POST (tm*.php)? Seit 28./29.11.2026 liefert sb_spielplan.php
+  # regionsweise HTTP 403. Nutzt den ohnehin geholten (memoisierten) Selektor-Abruf — kein Zusatz-Request.
+  # Nur 403 (beobachtet) und 410 (CC-Code für abgeschaltete Seiten) gelten als Umbau; 404/5xx/Timeout ⇒ false:
+  # der alte Weg bleibt, und sein Guard sperrt fail-closed.
+  TM_PAGE_GONE_CODES = [403, 410].freeze
+
+  def cc_tm_league_pages?
+    cc_selector_seasons("sb_spielplan.php")
+    TM_PAGE_GONE_CODES.include?(@cc_selector_http_codes&.[]("sb_spielplan.php"))
   end
 
   # Die Sparte einer Turnier-Detailseite als BranchCc.
@@ -595,9 +625,11 @@ image/webp,image/apng,*/*;q=0.8,application/signed-exchange;v=b3;q=0.9"
 
   # crape_single_tournament_public
   def scrape_single_tournament_public(season, opts = {})
-    unless cc_season_available?(season)
-      Rails.logger.warn "===== scrape ===== Region #{shortname}: Saison #{season.name} nicht im " \
-                        "CC-Saison-Selektor — Turnier-Scrape übersprungen (Rollover-Guard)"
+    # Turnier-Selektor von der Turnierseite selbst: sb_spielplan.php liefert seit 11/2026 regionsweise 403.
+    unless cc_season_available?(season, page: "sb_meisterschaft.php")
+      Rails.logger.warn "===== scrape ===== Region #{shortname}: " \
+                        "#{cc_season_guard_reason(season, page: "sb_meisterschaft.php")} " \
+                        "— Turnier-Scrape übersprungen (Rollover-Guard)"
       return
     end
     tournament = nil
@@ -875,47 +907,55 @@ image/webp,image/apng,*/*;q=0.8,application/signed-exchange;v=b3;q=0.9"
       else
         url = public_cc_url_base
         if url.present?
-          clubs_url = "#{url}verein-details.php?eps=100000"
-          Rails.logger.info "reading #{clubs_url}"
-          uri = URI(clubs_url)
-          html_clubs = Net::HTTP.get(uri)
-          doc_clubs = Nokogiri::HTML(html_clubs)
-          clubs_table = doc_clubs.css("article table.silver")[1]
-          clubs = clubs_table.css("a")
-          gate_stats = { deep: 0, skipped: 0 }
-          clubs.each do |club_a|
-            # if shortname == "DBU"
-            ref = club_a.attributes["href"].value
-            next if opts[:start_with_club_shortname].present? && (club_a.text.strip < opts[:start_with_club_shortname])
-            next if opts[:restrict_to_club_shortname].present? && club_a.text.strip != opts[:restrict_to_club_shortname]
+          # Seit spätestens 2026-11-10 liefert verein-details.php HTTP 410; Vereine kommen per POST über
+          # cbdet.php (ClubCloudPublicClient). Abgleich, Merge und Speichern darunter unverändert.
+          client = ClubCloudPublicClient.new(base_url: url, fed_id: self.cc_id)
+          client.budget = opts[:post_budget]
+          clubs_url = client.url_for("cbdet.php")
+          Rails.logger.info "reading #{clubs_url} (POST)"
+          clubs = client.clubs
+          ClubCcEntry.mark_seen!(self, clubs.map(&:first))
+          gate_stats = { deep: 0, skipped: 0, known: 0, foreign: 0 }
+          clubs.each do |club_cc_id, club_shortname|
+            next if opts[:start_with_club_shortname].present? && (club_shortname < opts[:start_with_club_shortname])
+            next if opts[:restrict_to_club_shortname].present? && club_shortname != opts[:restrict_to_club_shortname]
 
-            club_shortname = club_a.text.strip
-            params = ref.split("p=")[1].split("|")
-            cc_id = params[3]
-            club_url = url + ref
-            Rails.logger.info "reading #{club_url}"
-            uri = URI(club_url)
-            html_club = Net::HTTP.get(uri)
-            doc_club = Nokogiri::HTML(html_club)
+            cc_id = club_cc_id.to_s
+            club_url = client.url_for("cbdet.php", a: club_cc_id)
+            if opts[:skip_known_clubs] && !opts[:player_details] && known_cc_club?(club_cc_id, club_shortname, club_url)
+              gate_stats[:known] += 1
+              next
+            end
+            # POST-Budget: Details (+ Mitgliederliste mit Spielern) müssen noch drin sein, sonst ohne Abruf verschieben.
+            if (budget = opts[:post_budget]) && budget[:left] < (opts[:player_details] ? 2 : 1)
+              budget[:deferred] += 1
+              next
+            end
+            Rails.logger.info "reading #{club_url} (POST)"
+            doc_club = client.club_doc(club_cc_id)
             club_table = doc_club.css("aside table.silver")[0]
+            next if club_table.blank?
+
             region = dbu_nr = club_name = nil
             club_table.css("tr").each do |tr|
               if %w[Mitgliedsverband Verband Landesverband].include? tr.css("td")[0].text.strip
-                region_name = tr.css("td")[1].text.strip
+                # cbdet.php: "Norddeutscher Billard-Verband e.V. (NBV)" — Kürzel in Klammern zuerst.
+                region_label = tr.css("td")[1].text.strip
+                region_short = region_label[/\(([[:alnum:]]+)\)\s*\z/, 1]
+                region_name = region_label.sub(/\s*\([[:alnum:]]+\)\s*\z/, "")
                 region_name = "BLMR" if %w[PBVRW KBVM PBVM].include?(region_name)
-                region = region_map_[region_name]
-                unless region.present?
-                  region = region_map_[region_name] =
-                    Region.find_by_name(region_name) || Region.create(name: region_name, country: Country.first)
-                end
-                Rails.logger.info "===== scrape ===== Error - Name Problem with Region '#{region_name}'" if region.blank?
+                region = (region_short && Region.find_by_shortname(region_short)) || region_map_[region_name] ||
+                  Region.find_by_name(region_name)
+                # Keine Region aus Seitentext anlegen (2026-11-24: "(NBV)"-Suffix erzeugte eine Phantom-Region
+                # und verschob 24 Vereine dorthin).
+                Rails.logger.info "===== scrape ===== Error - Name Problem with Region '#{region_label}'" if region.blank?
               elsif tr.css("td")[0].text.strip == "Verein"
                 club_name = tr.css("td")[1].text.strip.gsub("1.", "1. ").gsub("1.  ", "1. ")
               elsif tr.css("td")[0].text.strip == "DBU-Nr."
                 dbu_nr = tr.css("td")[1].text.strip.to_i
               end
             end
-            next unless club_name.present?
+            next unless club_name.present? && region.present?
 
             club_matches = Club.where("synonyms ilike ?", "%#{club_name.strip}%").to_a.select do |c|
               c.synonyms.split("\n").include?(club_name.strip)
@@ -929,15 +969,28 @@ image/webp,image/apng,*/*;q=0.8,application/signed-exchange;v=b3;q=0.9"
             end
             next unless club.present?
 
+            # Doppelmitgliedschaft (Verein auch in der CC seiner Heimat-Region gelistet): nur die Listung merken,
+            # Stammdaten/region_id/cc_id bleiben — sonst schreiben die beiden Regionen sie jede Nacht hin und her.
+            if ClubCcEntry.home_elsewhere?(club, region)
+              ClubCcEntry.record!(club, self, club_cc_id)
+              gate_stats[:foreign] += 1
+              Rails.logger.info "===== scrape ===== Verein #{club.shortname}[#{club.id}] auch in #{shortname} gelistet " \
+                                "(cc_id #{club_cc_id}) — Heimat #{club.region&.shortname}, Stammdaten unverändert"
+              next
+            end
+
             club.assign_attributes(name: club_name, shortname: club_shortname, region:, cc_id:)
             club.source_url = club_url
             if club.changed?
               club.region_id ||= self.id
               club.save!
             end
+            # Kein automatisches merge_clubs mehr (2026-11-25): Ein gemeinsames Synonym belegt keine Identität —
+            # so wurden verschiedene Vereine verschmolzen (PBC Würselen 81 + BC Phoenix Übach-Palenberg), und
+            # update_synonyms hielt die Verwechslung danach jede Nacht fest. Zusammenführen ist Betreiber-Sache.
             club_matches.reject { |c| c.id == club.id }.each do |c|
-              Rails.logger.info "===== scrape ===== MERGE Clubs #{club.name} [#{club.id}] with #{c.name} [#{c.id}]"
-              club.merge_clubs(c.id)
+              Rails.logger.info "===== scrape ===== MERGE-Kandidat #{club.name} [#{club.id}] / #{c.name} [#{c.id}] — " \
+                                "nicht automatisch zusammengeführt"
             end
             if club_matches.count { |c| c.id != club.id }.zero?
               club.assign_attributes(dbu_nr:)
@@ -949,12 +1002,15 @@ image/webp,image/apng,*/*;q=0.8,application/signed-exchange;v=b3;q=0.9"
               club.region_id ||= self.id
               club.save!
             end
+            ClubCcEntry.record!(club, self, club_cc_id)
 
-            club.scrape_club(season, ref, url, opts.merge(called_from_portal: shortname == "DBU", gate_stats: gate_stats))
+            club.scrape_club(season, club_cc_id, url, opts.merge(called_from_portal: shortname == "DBU", gate_stats: gate_stats,
+              client: client, club_doc: doc_club))
           end
           ScrapeListGuard.warn_if_empty("Clubs #{shortname}", clubs.size, Club.where(region_id: id).count)
           Rails.logger.info "===== scrape ===== CC-Change-Gate Clubs #{shortname}: " \
-                            "deep=#{gate_stats[:deep]} skipped_unchanged=#{gate_stats[:skipped]}"
+                            "deep=#{gate_stats[:deep]} skipped_unchanged=#{gate_stats[:skipped]} " \
+                            "known_skipped=#{gate_stats[:known]} foreign=#{gate_stats[:foreign]} of #{clubs.size}"
         else
           Rails.logger.info "===== scrape ===== clubs_url: #{clubs_url} No ClubCloud Url for Region #{name}(#{shortname})"
         end
@@ -965,6 +1021,29 @@ image/webp,image/apng,*/*;q=0.8,application/signed-exchange;v=b3;q=0.9"
     return
   rescue StandardError => e
     Rails.logger.info "===== scrape ===== FATAL Error clubs_url: #{clubs_url}  #{e}, #{e.backtrace&.join("\n")}"
+    # Rückgabe statt raise: Club.scrape_clubs soll die übrigen Regionen weiter scrapen, den Fehler aber an den
+    # ScrapingMonitor melden (02.–24.11.2026 brach der Vereins-Scrape jede Nacht ab, error_count blieb 0).
+    e
+  end
+
+  # Nächtlicher Vereins-Scrape ohne Spieler (opts[:skip_known_clubs]): Die CC sperrt die IP nach ~400 POSTs
+  # (gemessen 2026-11-25, über alle CC-Domains), und 1 cbdet je Verein (~460) verbraucht das allein.
+  # Bekannt = in dieser Region bereits über cbdet gelesen (source_url) mit unverändertem Kurznamen aus der
+  # Vereinsliste. Detailänderungen (Adresse, E-Mail, …) stehen nicht in der Liste — darum liest jede Nacht
+  # ein rotierendes 1/KNOWN_CLUB_ROTATION der bekannten Vereine trotzdem (jeder Verein ~1× im Monat).
+  # Die source_url allein belegt nicht, dass die Detailseite je gelesen wurde (clubs:split setzt sie beim
+  # Anlegen) — darum zählt erst ein Verein mit Adresse als bekannt (Prod 2026-11-26: 449 von 451 gelesenen
+  # cbdet-Vereinen haben eine; die zwei ohne waren nie gelesen).
+  KNOWN_CLUB_ROTATION = 30
+
+  def known_cc_club?(cc_id, shortname, club_url, today: Date.current)
+    # Fremdlistung eines anderswo beheimateten Vereins: Details würden ohnehin nicht übernommen.
+    entry = ClubCcEntry.find_by(region_id: id, cc_id: cc_id)
+    return true if entry&.club && ClubCcEntry.home_elsewhere?(entry.club, self)
+
+    club = Club.find_by(region_id: id, cc_id: cc_id, source_url: club_url)
+    club.present? && club.shortname == shortname && club.address.present? &&
+      club.id % KNOWN_CLUB_ROTATION != today.yday % KNOWN_CLUB_ROTATION
   end
 
   def source

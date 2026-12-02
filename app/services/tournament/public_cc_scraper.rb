@@ -16,6 +16,22 @@ class Tournament::PublicCcScraper < ApplicationService
     @opts = kwargs[:opts] || {}
   end
 
+  # Beginn aus der Datum-Zelle der Detailseite, z.B.
+  #   "<strong>17.10.2026 - 18.10.2026</strong><br><i>(Turnierbeginn am 17.10.2026 um 08:30 Uhr)</i>"
+  # Die ClubCloud schreibt seit spaetestens 09/2026 "Turnierbeginn" statt "Spielbeginn"; der
+  # fruehere Regex warf dann NoMethodError und der Scrape brach VOR der Meldeliste ab. Ohne
+  # Uhrzeit gilt der erste Tag; ganz ohne Datum nil — das Datum darf den Scrape nie beenden.
+  # Time.zone.parse (Berlin) statt DateTime.parse: CC gibt deutsche Lokalzeit an.
+  def self.parse_start_time(html)
+    text = html.to_s
+    if (m = text.match(/(?:Spiel|Turnier)beginn am (.+?) Uhr/))
+      return Time.zone.parse(m[1].gsub("um ", ""))
+    end
+
+    first_day = text[/\d{1,2}\.\d{1,2}\.\d{4}/]
+    first_day && Time.zone.parse(first_day)
+  end
+
   def call
     nbsp = ["c2a0"].pack("H*").force_encoding("UTF-8")
     return if @tournament.organizer_type != "Region"
@@ -94,11 +110,11 @@ class Tournament::PublicCcScraper < ApplicationService
         @tournament.shortname = tc.shortname = detail_tr.css("td")[1].text.gsub(nbsp, " ").strip
       when "Datum"
         ht = detail_tr.css("td")[1].inner_html
-        # Time.zone.parse (Berlin) statt DateTime.parse: CC gibt deutsche Lokalzeit an —
-        # DateTime.parse nimmt UTC an → Spielbeginn würde um den TZ-Offset (Sommer +2h) verschoben.
-        date_time = Time.zone.parse(ht.match(/.*Spielbeginn am (.*) Uhr.*/)[1].andand.gsub("um ", ""))
-        tc.tournament_start = date_time
-        @tournament.date = date_time
+        date_time = self.class.parse_start_time(ht)
+        if date_time
+          tc.tournament_start = date_time
+          @tournament.date = date_time
+        end
       when "Location"
         ht = detail_tr.css("td")[1].inner_html
         location = nil
@@ -289,6 +305,7 @@ class Tournament::PublicCcScraper < ApplicationService
         end
         Rails.logger.info("Seeding[#{seeding.id}] created for #{fl_name} (state=#{target_state}).")
       end
+      remember_registration_club(seeding, club)
       # CC = Wahrheit: State bei jedem Scrape angleichen (auch bestehende Seedings)
       if seeding.state != target_state
         seeding.update(state: target_state)
@@ -515,6 +532,20 @@ class Tournament::PublicCcScraper < ApplicationService
   end
 
   private
+
+  # Plan 29-01 Task 2 (Betreiber 2026-10-20: der Verein der DBU-Meldeliste bestimmt das Logo):
+  # Den zur Meldelisten-Zeile aufgeloesten Verein am Seeding vermerken. player_list traegt ihn
+  # schon (Meldeliste vor Teilnehmerliste); bisher ging er verloren und die Seeding-API nahm
+  # einen beliebigen Verein des Spielers. update statt update_columns: auf der Authority muss
+  # eine Version entstehen, sonst erreicht der Wert keinen Regionalserver.
+  def remember_registration_club(seeding, club)
+    return if club.blank?
+
+    data = seeding.data.is_a?(Hash) ? seeding.data : {}
+    return if data["club_id"] == club.id
+
+    seeding.update(data: data.merge("club_id" => club.id))
+  end
 
   def parse_table_tr(region, frame1_lines, frame_points, frame_result, frames, gd, group, hb,
                      header, hs, mp, innings, nbsp, no,

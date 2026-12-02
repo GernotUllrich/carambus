@@ -1,5 +1,6 @@
 import consumer from "./consumer"
 import CableReady from 'cable_ready'
+import { teaserChangesTournamentScores, tournamentScoresPage, scheduleTournamentScoresReload } from "./tournament_scores_refresh"
 
 // Performance logging - can be enabled via localStorage
 const PERF_LOGGING = localStorage.getItem('debug_cable_performance') === 'true'
@@ -30,12 +31,21 @@ document.addEventListener('score:update', (event) => {
   const scoreDisplays = document.querySelectorAll(`.score-display[data-player="${playerKey}"]`)
   scoreDisplays.forEach(el => {
     el.dataset.score = score
+    el.dataset.digits = String(score).length
   })
   
   // Update inning score
   const inningElements = document.querySelectorAll(`.inning-score[data-player="${playerKey}"]`)
   inningElements.forEach(el => {
     el.textContent = inning
+  })
+
+  // „pour N“ (noch N Punkte bis zum Ziel) — sonst bliebe der Wert des letzten vollen Renderns stehen
+  const toPlayElements = document.querySelectorAll(`.to-play[data-player="${playerKey}"]`)
+  toPlayElements.forEach(el => {
+    const goal = parseInt(el.dataset.goal) || 0
+    const toPlay = goal - score
+    el.textContent = goal > 0 && toPlay <= 3 ? `pour ${toPlay}` : ""
   })
 })
 
@@ -542,6 +552,15 @@ const tableMonitorSubscription = consumer.subscriptions.create("TableMonitorChan
       
       // Context-aware filtering: only process operations relevant to this page
       const pageContext = getPageContext()
+
+      // Turnieruebersicht: aendert sich die Menge der angezeigten Tische dieses Turniers (Tisch
+      // erstmals belegt, frei geworden, geloest), traegt der Filter unten das nicht — neu laden.
+      if (pageContext.type === 'tournament_scores') {
+        const page = tournamentScoresPage()
+        if (data.operations.some(op => teaserChangesTournamentScores(op, page))) {
+          scheduleTournamentScoresReload()
+        }
+      }
       
       // Debug logging to diagnose filtering issues
       if (PERF_LOGGING || !NO_LOGGING) {

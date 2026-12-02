@@ -524,12 +524,15 @@ window.Carambus = (function () {
     return body;
   }
 
-  async function createTournament({ externalId, title, location, discipline, region = regionShortname() }) {
+  // endDate "YYYY-MM-DD" = letzter Turniertag (Carambus: gilt bis Tagesende). Bis dahin gibt
+  // der Mitternachtslauf die Tische nicht frei. Auch beim idempotenten zweiten Aufruf nachreichbar.
+  async function createTournament({ externalId, title, location, discipline, endDate = null, region = regionShortname() }) {
     const body = {
       region: { shortname: region }, external_id: externalId, title,
       location: location.id != null ? { id: location.id } : { cc_id: location.cc_id }
     };
     if (discipline) body.discipline = { name: discipline };
+    if (endDate) body.end_date = endDate;
     const { body: resp } = await carambusFetch("/api/external_tournament/tournament", { method: "POST", body });
     return resp.tournament || {};
   }
@@ -551,7 +554,7 @@ window.Carambus = (function () {
     });
     return body;
   }
-  async function startGame({ externalId, tournamentId = null, gameExternalId, tableName, tableId = null, participants, format = {}, region = regionShortname() }) {
+  async function startGame({ externalId, tournamentId = null, gameExternalId, tableName, tableId = null, participants, format = {}, roundNo = null, region = regionShortname() }) {
     const payload = {
       region: { shortname: region }, ...tournamentRef({ tournamentId, externalId }), table: tableRef(tableId, tableName),
       external_id: gameExternalId,
@@ -563,6 +566,9 @@ window.Carambus = (function () {
       participants
     };
     if (format.initial_red_balls != null) payload.initial_red_balls = format.initial_red_balls; // Snooker
+    if (format.biathlon) payload.biathlon = format.biathlon; // { balls_goal_3b, innings_goal_3b } — Gesamtziel steht in participants[].balls_goal
+    if (format.warmup_minutes > 0) payload.warmup_minutes = format.warmup_minutes; // Einspielzeit je Spieler (sonst Turnier-Wert neuer/bekannter Tisch)
+    if (roundNo != null) payload.round_no = roundNo; // Anzeige „Runde n“ in Warmup/Scoreboard (sonst TournamentMonitor, bei App-Turnieren immer 1)
     const { body } = await carambusFetch("/api/external_tournament/start_game", { method: "POST", body: payload });
     return body;
   }
@@ -570,6 +576,27 @@ window.Carambus = (function () {
     const { status, body } = await carambusFetch("/api/external_tournament/acknowledge_result", {
       method: "POST",
       body: { region: { shortname: region }, ...tournamentRef({ tournamentId, externalId }), game: { external_id: gameExternalId } }
+    });
+    return { status, body };
+  }
+  // Phase 30-01: Seitenbelegung der laufenden App-Spiele (rein lesend). Das Ausstossen am Tisch
+  // tauscht die Rollen; die App gleicht damit ihre Laufend-Anzeige ab. Fehler (auch 404 von einem
+  // Server ohne den Endpunkt) kommen als CarambusError — der Aufrufer bleibt dann beim Handknopf.
+  async function runningGames({ externalId, tournamentId = null, region = regionShortname() }) {
+    const params = new URLSearchParams();
+    params.set("region", region);
+    if (tournamentId != null && String(tournamentId).trim() !== "") params.set("tournament_id", tournamentId);
+    else params.set("tournament_external_id", externalId);
+    const { status, body } = await carambusFetch("/api/external_tournament/running_games?" + params.toString());
+    return { status, body };
+  }
+  // Phase 28-01: Ein versehentlich angesetztes Spiel zuruecknehmen. Gibt den Tisch frei und
+  // haelt ihn am Turnier gebunden — `still_bound` im Body ist der Wert, an dem die App
+  // erkennt, ob ein spaeterer start_game durchgeht. 409 = auf dem Tisch wurde schon gespielt.
+  async function cancelGame({ externalId, tournamentId = null, gameExternalId, force = false, region = regionShortname() }) {
+    const { status, body } = await carambusFetch("/api/external_tournament/cancel_game", {
+      method: "POST",
+      body: { region: { shortname: region }, ...tournamentRef({ tournamentId, externalId }), game: { external_id: gameExternalId }, force }
     });
     return { status, body };
   }
@@ -711,7 +738,9 @@ window.Carambus = (function () {
   }
   function tableNo(t) { const m = String(t == null ? "" : t).match(/\d+/); return m ? parseInt(m[0], 10) : null; }
   function csvCell(v) { const s = (v == null ? "" : String(v)); return /[";\n]/.test(s) ? `"${s.replace(/"/g, '""')}"` : s; }
-  function buildCsv(rows) { return rows.map(r => r.map(csvCell).join(";")).join("\n"); }
+  // Jede Zeile endet mit Zeilenumbruch, auch die letzte — manche Import-Routinen verwerfen eine
+  // unterminierte letzte Zeile (bei der Spiele-CSV wäre das das Finale).
+  function buildCsv(rows) { return rows.map(r => r.map(csvCell).join(";") + "\n").join(""); }
   function downloadText(filename, text, mime = "text/csv") {
     const blob = new Blob([text], { type: mime });
     const a = document.createElement("a");
@@ -1026,7 +1055,7 @@ window.Carambus = (function () {
     carambusFetch, ping,
     api: {
       fetchClubs, fetchClubPlayers, fetchPlayerRankings, fetchTables, fetchDisciplines, fetchRegistrationLists, fetchSeeding,
-      createTournament, lockTable, startGame, acknowledgeResult, endTournament, cleanPlayerRef,
+      createTournament, lockTable, startGame, acknowledgeResult, runningGames, cancelGame, endTournament, cleanPlayerRef,
       pushTournamentResult,
       fetchRoundResult, fetchAllRoundResults,
       fetchParty, partyGameResult, partyClose

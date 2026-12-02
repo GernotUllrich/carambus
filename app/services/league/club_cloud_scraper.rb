@@ -22,7 +22,88 @@ class League::ClubCloudScraper < ApplicationService
     Rails.logger.info "==== scrape ==== Fatal Error league_url: #{@league_url} #{e}, #{e.backtrace&.join("\n")}"
   end
 
+  # Neuer Weg (Phase 56, Liga-Seiten per POST): Teams und Partien aus einer League::ClubCloudTmParser::LeaguePage.
+  # Spielberichte (Einzelspiele) und Kader folgen separat. Lookup-Semantik wie der alte Weg: Team per Name in der Liga,
+  # Verein per Wappen-cc_id (wie add_schedule_teams); Partie per Spieltag + Runde + Teams, Fallback per cc_id.
+  def scrape_from_tm_page(page, league_url: nil)
+    @region_id = ((@league.organizer_type == "Region") ? @league.organizer_id : nil)
+    @global_context = @region_id == League::DBU_ID
+    @league_url = league_url
+    team_cc_ids = page.teams.to_h { |t| [t.name, t.cc_id] }
+    pairs = page.teams.map { |t| [t.name, t.club_cc_id] } +
+      page.parties.flat_map { |r| [[r.team_a_name, r.club_a_cc_id], [r.team_b_name, r.club_b_cc_id]] }
+    teams = pairs.uniq(&:first).reject { |name, _| tm_bye?(name) }.filter_map do |name, club_cc_id|
+      team = tm_league_team(name, club_cc_id, team_cc_ids[name])
+      [name, team] if team
+    end.to_h
+    outcomes = page.parties.map { |row| tm_party(row, teams) }
+    byes = outcomes.count(:bye)
+    Rails.logger.info "==== scrape ==== #{@league.name}: #{byes} Freilos-Partien — keine Party" if byes.positive?
+    {teams: teams.size, parties: page.parties.size, skipped: outcomes.count(:skipped), byes: byes}
+  end
+
   private
+
+  # Bestehendes Team per Name; nur ein neues Team braucht den Verein. Wappen-ID = Vereins-cc_id der Region-CC,
+  # in der DBU-CC die DBU-Nr. (Vereine gehören dort zu ihren Landesverbänden, nicht zur DBU-Region).
+  def tm_league_team(name, club_cc_id, team_cc_id)
+    team = @league.league_teams.where(name: name).first
+    unless team
+      # Ohne Wappen-ID kein Vereinslookup: `where(cc_id: nil)` träfe irgendeinen Verein mit cc_id NULL.
+      if club_cc_id.present?
+        club = ClubCcEntry.club_for(@region_id, club_cc_id) || Club.where(cc_id: club_cc_id, region_id: @region_id).first
+        club ||= Club.where(dbu_nr: club_cc_id).first if @global_context
+      end
+      if club.blank?
+        Rails.logger.info "==== scrape ==== Team #{name}: Verein cc_id #{club_cc_id.inspect} unbekannt — übersprungen"
+        return nil
+      end
+      team = @league.league_teams.new(name: name, club_id: club.id)
+    end
+    team.cc_id = team_cc_id if team_cc_id.present?
+    team.source_url ||= @league_url
+    if team.changed?
+      team.region_id = @region_id
+      team.global_context = @global_context
+      team.save
+    end
+    team
+  end
+
+  # Freilos (Pokal-Spielpläne) bzw. Spielfrei (Liga mit ungerader Teamzahl): Pseudo-Gegner, keine Partie —
+  # weder Team anlegen noch als „übersprungen" zählen.
+  def tm_bye?(name) = name.to_s.strip.match?(/\A(FREILOS|SPIELFREI)\z/i)
+
+  def tm_party(row, teams)
+    return :bye if tm_bye?(row.team_a_name) || tm_bye?(row.team_b_name)
+
+    team_a = teams[row.team_a_name]
+    team_b = teams[row.team_b_name]
+    unless team_a && team_b
+      Rails.logger.info "==== scrape ==== Partie #{row.report_cc_id}: Team fehlt (#{row.team_a_name} / #{row.team_b_name}) — übersprungen"
+      return :skipped
+    end
+
+    party = @league.parties.where(day_seqno: row.day_seqno, round_name: row.round_name,
+      league_team_a: team_a, league_team_b: team_b).first
+    party ||= @league.parties.where(cc_id: row.report_cc_id).first
+    # CC hat Heim/Gast getauscht (Spielplanänderung): gleicher Spieltag + Runde, Teams vertauscht, noch ohne
+    # Bericht (cc_id leer) ⇒ dieselbe Begegnung, nicht neu anlegen. Ein Team spielt je Spieltag nur einmal.
+    swapped = party.nil? && @league.parties.where(day_seqno: row.day_seqno, round_name: row.round_name,
+      league_team_a: team_b, league_team_b: team_a, cc_id: nil).first
+    party ||= swapped || @league.parties.new(host_league_team: team_a)
+    attrs = {day_seqno: row.day_seqno, round_name: row.round_name, league_team_a: team_a, league_team_b: team_b,
+             cc_id: row.report_cc_id, date: row.date, source_url: @league_url}.compact
+    attrs[:host_league_team] = team_a if swapped
+    attrs[:data] = (party.data || {}).merge("result" => row.result) if row.result.present?
+    attrs[:remarks] = {remarks: row.remarks} if row.remarks.present?
+    party.assign_attributes(attrs)
+    return unless party.changed?
+
+    party.region_id = @region_id
+    party.global_context = @global_context
+    party.save
+  end
 
   # Folgt HTTP-Redirects — Net::HTTP.get tut das NICHT. Nötig, weil manche ClubCloud-Tenants
   # (z.B. blmr.club-cloud.de) per 302 auf ihre öffentliche Verbandsdomain (billard-blmr.de)
@@ -153,13 +234,16 @@ class League::ClubCloudScraper < ApplicationService
         team_club_html = http_get(uri)
         team_club_doc = Nokogiri::HTML(team_club_html)
         team_club_dbu_nr = nil
-        team_club_doc.css("aside section table")[0].css("tr").each do |tr__|
+        # Vereinsseite kann fehlen (BLVN 2022/23: verein-details 3065 → HTTP 410). Dann ohne DBU-Nr.
+        # weiter über cc_id/Name/Synonym — sonst bricht der ganze Liga-Scrape vor den Partien ab.
+        team_club_doc.css("aside section table")[0]&.css("tr")&.each do |tr__|
           team_club_dbu_nr = tr__.css("td")[1].text.strip.to_i if tr__.css("td")[0].text.strip == "DBU-Nr."
         end
         params_club = team_club_link.split("p=")[1].split(/[|-]/)
         club_cc_id = params_club[3].to_i
         club_region_id = params_club[0].to_i
         club = team_club_dbu_nr&.positive? ? Club.where(dbu_nr: team_club_dbu_nr).first : nil
+        club ||= ClubCcEntry.club_for(@region_id, club_cc_id)
         club ||= Club.where(cc_id: club_cc_id, region_id: club_region_id).first
         club ||= Club.where(name: team_club_name).first
         if club.blank?
@@ -174,8 +258,12 @@ class League::ClubCloudScraper < ApplicationService
       end
 
       if /billard-union.net/.match?(url)
-        club.dbu_nr = team_club_dbu_nr
-      else
+        # Nur eine gelesene DBU-Nr. übernehmen: bei fehlender Vereinsseite (410) ist sie nil und hätte die
+        # bekannte dbu_nr gelöscht (DBU-Rescrape 2026-11-25: 34 Vereine).
+        club.dbu_nr = team_club_dbu_nr if team_club_dbu_nr&.positive?
+      elsif club.region_id.nil? || club.region_id == @region_id
+        # Nur in der Heimat-Region: Die cc_id einer Fremdlistung (Doppelmitgliedschaft, ClubCcEntry) gehört
+        # nicht in clubs.cc_id — sonst kippt sie bei jedem Liga-Scrape der anderen Region.
         club.cc_id = club_cc_id
       end
       if club.changed?
@@ -216,7 +304,8 @@ class League::ClubCloudScraper < ApplicationService
 
           a_ = tr_p.css("td > a")[1]
           player_link = a_["href"]
-          fl_name = a_.text.gsub("  ", " ").strip
+          # squish: die CC liefert Namen teils mit Tabulatoren ("Jan\t\t Fischer", BLVN 2022/23)
+          fl_name = a_.text.squish
           params = player_link.split("p=")[1].split("-")
           player_dbu_nr = params[5].to_i
           player = @league_team_players[team_name][fl_name]
@@ -278,11 +367,16 @@ class League::ClubCloudScraper < ApplicationService
             else
               player = Player.find_by_fl_name_and_cc_id(fl_name, player_dbu_nr)
               player ||= Player.find_by_fl_name_and_dbu_nr(fl_name, player_dbu_nr)
-              player ||= Player.find_by_fl_name(fl_name)
+              # Nur über den Namen: nur wenn eindeutig — sonst bekäme ein Namensvetter die fremde cc_id
+              # (global, repliziert an alle Server; „Jan Fischer“ gibt es 6×).
+              by_name = Player.where(fl_name: fl_name).limit(2).to_a
+              player ||= by_name.first if by_name.size == 1
               if player.blank?
-                msg = "==== scrape ==== Fatal ErrorPlayer #{fl_name} with cc_id in region #{@league.organizer.shortname}, league cc_id: #{@league.cc_id}, #{@league.name} #{player_dbu_nr} not in region??!"
-                Rails.logger.info msg
-                raise StandardError, msg
+                # Früher: raise → der ganze Liga-Scrape brach vor den Partien ab. Jetzt: Spieler auslassen,
+                # seine Einzelspiele stehen ohne Spieler; die Liga läuft weiter.
+                Rails.logger.info "==== scrape ==== Player #{fl_name} (cc #{player_dbu_nr}) in region #{@league.organizer.shortname}, " \
+                  "league cc_id: #{@league.cc_id}, #{@league.name}: #{(by_name.size > 1) ? "mehrdeutig" : "unbekannt"} — übersprungen"
+                next
               else
                 player.assign_attributes(cc_id: player_dbu_nr)
               end
@@ -349,7 +443,7 @@ class League::ClubCloudScraper < ApplicationService
       next if team_name.blank? || @league_teams_cache.any? { |lt| lt.name == team_name }
 
       club_cc_id = img["src"][%r{wappen/(\d+)}, 1].to_i
-      club = Club.where(cc_id: club_cc_id, region_id: @region_id).first
+      club = ClubCcEntry.club_for(@region_id, club_cc_id) || Club.where(cc_id: club_cc_id, region_id: @region_id).first
       if club.blank?
         Rails.logger.info "==== scrape ==== Team #{team_name}: Verein cc_id #{club_cc_id} unbekannt — übersprungen"
         next
@@ -759,8 +853,8 @@ class League::ClubCloudScraper < ApplicationService
                       end
                     end
                   else
-                    player_a_fl_name = tr_g.css("td")[2].andand.text.andand.strip
-                    player_b_fl_name = tr_g.css("td")[3].andand.text.andand.strip
+                    player_a_fl_name = tr_g.css("td")[2].andand.text.andand.squish
+                    player_b_fl_name = tr_g.css("td")[3].andand.text.andand.squish
                     player_a = @league_team_players[league_team_a.name][player_a_fl_name]
                     if player_a.blank?
                       player_a = Player.joins(:season_participations).where(season_participations: {
@@ -827,8 +921,8 @@ class League::ClubCloudScraper < ApplicationService
                     non_shootout_games += 1
                   end
 
-                  player_a_fl_name = tr_g.css("td")[2 + shift2].text.strip
-                  player_b_fl_name = tr_g.css("td")[4 + shift2].text.strip
+                  player_a_fl_name = tr_g.css("td")[2 + shift2].text.squish
+                  player_b_fl_name = tr_g.css("td")[4 + shift2].text.squish
                   result = tr_g.css("td")[3 + shift2].text.strip
                   result = "0:0" if result == ":"
 

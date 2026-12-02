@@ -141,6 +141,32 @@ module Api
       assert_equal @player.firstname, player_data["firstname"]
     end
 
+    # Plan 29-01 Task 3: Verein der Meldeliste (seeding.data["club_id"]) vor Player#club,
+    # mit Carambus-PK (id) — die App schickt ihn als participants[].club_id an start_game.
+    test "seeding liefert den Meldelisten-Verein je Spieler und am Team, mit id" do
+      meld_club = clubs(:club_bochum)
+      Seeding.create!(tournament: @tournament, player: @player, position: 1, data: {"club_id" => meld_club.id})
+
+      get_seeding(tournament_cc_id: 999_201, region: "NBV", jwt: login_jwt)
+      assert_response :success
+      team = JSON.parse(response.body)["teams"].first
+
+      assert_equal meld_club.id, team.dig("players", 0, "club", "id")
+      assert_equal meld_club.shortname, team.dig("players", 0, "club", "shortname")
+      assert_equal meld_club.id, team.dig("club", "id")
+    end
+
+    test "seeding ohne Meldelisten-Verein faellt auf Player#club zurueck (Gegenprobe)" do
+      SeasonParticipation.create!(player: @player, season: @season, club: clubs(:bcw))
+      Seeding.create!(tournament: @tournament, player: @player, position: 1)
+
+      get_seeding(tournament_cc_id: 999_201, region: "NBV", jwt: login_jwt)
+      team = JSON.parse(response.body)["teams"].first
+
+      assert_equal @player.reload.club&.id, team.dig("players", 0, "club", "id")
+      assert_equal @player.club&.id, team.dig("club", "id")
+    end
+
     # 2026-06-20: Auf dem Local-Server koexistieren global gesyncte (id < MIN_ID) und lokal
     # gepflegte (id >= MIN_ID) Seedings -> Teilnehmer erschienen doppelt. Lokal zaehlen nur die lokalen.
     test "seeding on local server: globale Dubletten gefiltert, nur lokale Seedings" do
@@ -218,6 +244,20 @@ module Api
       get "/api/external_tournament/seeding",
         params: {tournament_id: @tournament.id, region: "NBV"}, headers: headers
       assert_response :unprocessable_entity
+    end
+
+    # 2026-10-06 (Grand Prix Biathlon): die Meldeliste eines DBU-Turniers (global_context,
+    # Region DBU) muss ein App-Turnier einer Landesverbands-Region uebernehmen koennen — dieselben
+    # Turniere repliziert der Sync laengst an jede Region.
+    test "seeding via tournament_id of a global (DBU) tournament works from any region" do
+      @tournament.update_columns(region_id: regions(:dbu).id, global_context: true)
+      Seeding.create!(tournament: @tournament, player: @player, position: 1)
+      headers = {"Content-Type" => "application/json", "Accept" => "application/json",
+                 "Authorization" => "Bearer #{login_jwt}"}
+      get "/api/external_tournament/seeding",
+        params: {tournament_id: @tournament.id, region: "NBV"}, headers: headers
+      assert_response :success
+      assert_equal 1, JSON.parse(response.body)["teams"].sum { |t| t["players"].size }
     end
 
     # === Plan 15-03: Round-Start-Endpoint Tests ===
@@ -937,6 +977,38 @@ module Api
       separator = JSON.parse(response.body).dig("party_monitor", "rows").find { |r| r["type"] == "Neue Runde" }
       refute separator.key?("sets_source"), "Trennerzeile ohne sets_source-Marker"
       refute separator.key?("score_source"), "Trennerzeile ohne score_source-Marker"
+    end
+
+    # Phase 28-02: lock_table lock=false auf einen Tisch mit nicht abgeholtem App-Ergebnis → 409.
+    test "lock_table lock=false mit ausstehendem App-Ergebnis returns 409 table_in_use" do
+      app_tournament = ExternalTournament::LocalTournamentCreator.new(region: @nbv, payload: {
+        external_id: "app-lock-409", title: "Lock 409", location: {id: locations(:one).id}
+      }).call.tournament
+      monitor = TableMonitor.create!(state: "playing", data: {},
+        tournament_monitor_id: app_tournament.tournament_monitor.id, tournament_monitor_type: "TournamentMonitor")
+      table = tables(:one)
+      table.update_columns(table_monitor_id: monitor.id)
+      game = Game.create!(tournament_id: app_tournament.id, group_no: 1, seqno: 1, table_no: 1,
+        data: {"external_id" => "g-lock-409"})
+      monitor.update_columns(game_id: game.id)
+
+      post "/api/external_tournament/lock_table",
+        params: {region: {shortname: "NBV"}, tournament_id: app_tournament.id, table: {id: table.id}, lock: false}.to_json,
+        headers: json_auth_headers
+
+      assert_response :conflict
+      body = JSON.parse(response.body)
+      assert_equal "table_in_use", body["error"]
+      assert_equal game.id, body.dig("game", "id")
+      assert_equal "g-lock-409", body.dig("game", "external_id")
+      assert body["detail"].present?
+      assert_equal app_tournament.tournament_monitor.id, monitor.reload.tournament_monitor_id, "nichts geaendert"
+    ensure
+      table&.update_columns(table_monitor_id: nil)
+      game&.delete
+      monitor&.destroy
+      app_tournament&.tournament_monitor&.destroy
+      app_tournament&.destroy
     end
 
     private

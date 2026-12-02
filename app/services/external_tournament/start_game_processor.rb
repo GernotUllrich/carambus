@@ -92,15 +92,21 @@ module ExternalTournament
           tm.start_new_match! if tm.may_start_new_match?
         end
         tm.finish_warmup! if shootout?(build_options) && tm.may_finish_warmup?
+        stamp_participant_clubs(tm.game) if tm.game.present?
 
         if external_id.present? && tm.game.present?
           # Plan 17-06 (D-17-06-A): zusaetzlich durabler Turnier-Marker fuer die CSV-Enumerierung.
           # Nur JSON-data (KEIN game.tournament_id-FK — zieht sonst Polymorphie/Unique-Index/
           # acts_as_list herein). Ueberlebt die TableMonitor-Entbindung beim Lifecycle-Exit (17-05).
-          tm.game.update!(data: safe_data(tm.game).merge(
+          # round_no: die App fuehrt die Runden; Anzeige ueber TableMonitor#display_round.
+          game_data = safe_data(tm.game).merge(
             "external_id" => external_id,
             "tournament_external_id" => tournament.external_id
-          ))
+          )
+          game_data["round_no"] = @payload[:round_no].to_i if @payload[:round_no].present?
+          # GP Kegel § 5.1: Einspielzeit je Sportler; Anzeige/Timer ueber TableMonitor#warmup_minutes.
+          game_data["warmup_minutes"] = @payload[:warmup_minutes].to_i if @payload[:warmup_minutes].to_i.positive?
+          tm.game.update!(data: game_data)
         end
       end
 
@@ -167,7 +173,9 @@ module ExternalTournament
           "allow_follow_up" => rule_flag(:allow_follow_up, @tournament.allow_follow_up),
           "allow_overflow" => rule_flag(:allow_overflow, false),
           "color_remains_with_set" => rule_flag(:color_remains_with_set, @tournament.color_remains_with_set),
-          "initial_red_balls" => @payload[:initial_red_balls].presence || 15
+          "initial_red_balls" => @payload[:initial_red_balls].presence || 15,
+          # Biathlon: wird von GameSetup#biathlon_settings ausgewertet (nur bei Disziplin Biathlon).
+          "biathlon" => @payload[:biathlon]
         }.stringify_keys
       end
     end
@@ -177,6 +185,19 @@ module ExternalTournament
     # in GameSetup ueberschreibt.
     def rule_flag(key, default)
       (@payload.key?(key) && !@payload[key].nil?) ? @payload[key] : default
+    end
+
+    # Plan 29-01 Task 4: Verein je Spieler aus der Meldeliste (participants[].club_id, Carambus-PK)
+    # an der GameParticipation vermerken — das Scoreboard zeigt dessen Logo statt Player#club.
+    # switch_players tauscht die Rollen der GameParticipations, der Verein wandert mit.
+    def stamp_participant_clubs(game)
+      %w[playera playerb].each do |role|
+        club_id = participant(role)[:club_id]
+        next if club_id.blank? || !Club.exists?(id: club_id.to_i)
+
+        gp = game.game_participations.find_by(role: role)
+        gp&.update!(data: (gp.data.is_a?(Hash) ? gp.data : {}).merge("club_id" => club_id.to_i))
+      end
     end
 
     def participant(role)

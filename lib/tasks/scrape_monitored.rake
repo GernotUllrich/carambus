@@ -50,7 +50,19 @@ namespace :scrape do
       begin
         Rails.logger.info "##-##-##-##-##-## UPDATE CLUBS AND PLAYERS ##-##-##-##-##-##"
         count_before = Club.count
-        Club.scrape_clubs(season, from_background: true, player_details: true)
+        # Spielerdetails vorerst NICHT nachts (2026-11-24): Seit cbmemdet (7275dcfc) ist jeder Roster-Fingerprint
+        # stale → ~11 000 CC-Anfragen in einer Nacht, die CC sperrt die IP aber schon nach einigen hundert —
+        # und mit ihr Liga- und Turnier-Scrape. Spieler kommen über clubs:scrape_region (mit Budget), bis
+        # die Fingerprints nachgezogen sind; danach wieder player_details: true.
+        # skip_known_clubs (2026-11-25): auch 1 cbdet je Verein (~460) sprengte das CC-Kontingent (~400 POSTs,
+        # BVW/SBV abgeschnitten) — bekannte Vereine nur rotierend (Region#known_cc_club?).
+        failures = Club.scrape_clubs(season, from_background: true, player_details: false, skip_known_clubs: true)
+        # Region#scrape_clubs fängt Fehler selbst ab (übrige Regionen laufen weiter) — hier sichtbar machen.
+        failures.each do |shortname, e|
+          error = RuntimeError.new("Clubs #{shortname}: #{e.class}: #{e.message}")
+          error.set_backtrace(e.backtrace)
+          m.record_error(nil, error)
+        end
         count_after = Club.count
         (count_after - count_before).times { m.record_created(Club.new) }
         m.track_method("Club.scrape_clubs")

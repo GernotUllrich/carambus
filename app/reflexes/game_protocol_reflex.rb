@@ -43,12 +43,10 @@ class GameProtocolReflex < ApplicationReflex
   # bleibt der Monitor in set_over, wo die before_save-Invariante protocol_final sofort wieder
   # herbeizwingt.
   #
-  # ⚠️ `aasm.fire!(:undo)` und NICHT `@table_monitor.undo`: letzteres ist eine eigene Methode
-  # (`table_monitor.rb:1482`), die das gleichnamige AASM-Ereignis UEBERSCHATTET und die letzte
-  # EINGABE zuruecknimmt. Am Display belegt (2026-09-23): der Zustand blieb set_over, und
-  # playera.result fiel von 21 auf 20. `aasm.fire!` spricht die Zustandsmaschine direkt an und
-  # bleibt auch dann richtig, wenn jemand spaeter die Bang-Variante ebenfalls ueberschattet.
-  # Test T6b haelt die Falle fest.
+  # `aasm.fire!(:undo)` spricht die Zustandsmaschine direkt an. Bis Plan 32-01 ueberdeckte eine
+  # Modell-Methode `undo` (heute `undo_last_input`) das gleichnamige AASM-Ereignis — am Display belegt
+  # (2026-09-23): der Zustand blieb set_over, und playera.result fiel von 21 auf 20. `aasm.fire!`
+  # bleibt auch richtig, falls je wieder etwas den Namen ueberdeckt.
   #
   # ⚠️ Kein Setzen von `panel_state`. Die Invariante (`table_monitor.rb:662-668`) setzt
   # protocol_final auf pointer_mode, SOBALD set_over verlassen ist. Ein eigenes Setzen bliebe
@@ -63,6 +61,13 @@ class GameProtocolReflex < ApplicationReflex
                       "state=#{@table_monitor.state} -> playing"
 
     @table_monitor.suppress_broadcast = true
+    if @table_monitor.simple_set_game?
+      back_to_game_after_frame_end
+      @table_monitor.suppress_broadcast = false
+      send_modal_update("")
+      TableMonitorJob.perform_later(@table_monitor.id, "")
+      return
+    end
     # 1. Zustand: set_over -> playing (siehe Warnung oben zur Ueberschattung)
     @table_monitor.aasm.fire!(:undo)
     # 2. Die letzte Eingabe zurueck. Ohne diesen Schritt landet man im NACHSTOSS des Gegners:
@@ -71,16 +76,15 @@ class GameProtocolReflex < ApplicationReflex
     #    ausgeloest, BEVOR der Editor aufging. Der Zustandswechsel allein stellt diesen Moment
     #    getreu wieder her; nur ist der Moment selbst falsch, und der Spieler, der sich vertippt
     #    hat, waere nicht mehr am Zug (Betreiber am Display, 2026-09-23).
-    #    Hier ist `@table_monitor.undo` RICHTIG — es ist die Eingabe-Ruecknahme, dieselbe, die
-    #    der Knopf am Scoreboard ausloest.
+    #    `undo_last_input` ist die Eingabe-Ruecknahme, dieselbe, die der Knopf am Scoreboard ausloest.
     #
-    #    ⚠️ Abgesichert: `TableMonitor#undo` schluckt Fehler NUR in production
-    #    (`table_monitor.rb:1549`: `raise StandardError unless Rails.env == "production"`).
+    #    ⚠️ Abgesichert: `undo_last_input` schluckt Fehler NUR in production
+    #    (`raise StandardError unless Rails.env == "production"`).
     #    Auf einem Entwicklungsserver wirft es. Scheitert es, soll der Betreiber trotzdem im
     #    Spiel stehen statt wieder im Editor festzusitzen — der Zustandswechsel oben ist dann
     #    schon persistiert, und die Eingabe laesst sich am Scoreboard von Hand zuruecknehmen.
     begin
-      @table_monitor.undo
+      @table_monitor.undo_last_input
       @table_monitor.save
     rescue => e
       Rails.logger.error "[GameProtocolReflex#back_to_game] tm[#{@table_monitor.id}] " \
@@ -415,6 +419,37 @@ class GameProtocolReflex < ApplicationReflex
   end
 
   private
+
+  # Plan 31-01: Rueckweg ins Spiel bei Satzspielen (Pool/Snooker, `simple_set_game?`).
+  #
+  # Anders als bei Karambol ist der Matchball-Frame beim Protokoll SCHON gespeichert:
+  # perform_evaluate_result schreibt ihn im Satzspiel-Zweig nach data["sets"] und zaehlt
+  # ba_results hoch, bevor das Modal aufgeht. Deshalb drei Schritte:
+  #   1. den Frame zuruecknehmen (ResultRecorder#perform_revert_last_set!),
+  #   2. Zustand set_over -> playing — wie in 27 ueber `aasm.fire!(:undo)`,
+  #   3. die letzte Eingabe zurueck ueber `score_engine.undo_hash`.
+  #
+  # ⚠️ In Schritt 3 NICHT `undo_last_input`: dessen Satzspiel-Zweig (`table_monitor.rb`,
+  # `simple_set_game? && data["sets"].present?`) rollt per PaperTrail bis zum vorigen
+  # switch_to_next_set zurueck und verwuerfe den ganzen laufenden Frame. Gewollt ist nur die
+  # Eingabe, die den Frame beendet hat (Betreiber-Festlegung aus 27, Satzspiele: 2026-10-23).
+  #
+  # Snooker: das Frame-Ende haengt am Flag snooker_frame_complete (end_of_set?), nicht am
+  # Punktestand — undo_snooker_ball setzt es nicht zurueck, sonst kaeme das Protokoll sofort wieder.
+  def back_to_game_after_frame_end
+    TableMonitor::ResultRecorder.revert_last_set(table_monitor: @table_monitor)
+    @table_monitor.aasm.fire!(:undo)
+    begin
+      @table_monitor.score_engine.undo_hash
+      @table_monitor.data["snooker_frame_complete"] = false if @table_monitor.data["free_game_form"] == "snooker"
+      @table_monitor.data_will_change!
+      @table_monitor.save!
+    rescue => e
+      Rails.logger.error "[GameProtocolReflex#back_to_game] tm[#{@table_monitor.id}] " \
+                         "Eingabe-Ruecknahme (Satzspiel) fehlgeschlagen: #{e.message} — Frame und Zustand " \
+                         "sind zurueck, die Eingabe kann am Scoreboard zurueckgenommen werden"
+    end
+  end
 
   def load_table_monitor
     # Read from data-id attribute (standard for all reflexes)

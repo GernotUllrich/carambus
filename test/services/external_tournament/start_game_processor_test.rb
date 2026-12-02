@@ -57,6 +57,100 @@ module ExternalTournament
       assert_equal @tournament.external_id, tm.game.data["tournament_external_id"]
     end
 
+    # GP Biathlon 2026-10-13: im Warmup stand "Runde 1" in Runde 3 — die App fuehrt die Runden,
+    # der TournamentMonitor eines App-Turniers zaehlt nicht mit.
+    test "round_no der App wird am Spiel vermerkt und als Runde angezeigt" do
+      @tournament.tournament_monitor.current_round!(1)
+      result = StartGameProcessor.new(region: @nbv,
+        payload: start_payload(external_id: "game-sg-r3").merge(round_no: "3")).call
+
+      assert_equal 3, result.table_monitor.game.data["round_no"]
+      assert_equal 3, result.table_monitor.display_round
+      assert_equal 3, result.table_monitor.get_options!(:de)[:current_round]
+    end
+
+    test "ohne round_no bleibt die Runde des TournamentMonitors (Gegenprobe)" do
+      @tournament.tournament_monitor.current_round!(2)
+      result = StartGameProcessor.new(region: @nbv, payload: start_payload(external_id: "game-sg-r0")).call
+
+      refute result.table_monitor.game.data.key?("round_no")
+      assert_equal 2, result.table_monitor.display_round
+    end
+
+    # GP Kegel § 5.1 Abs. 4: 3 Minuten je Sportler vor jeder Begegnung (Betreiber 2026-10-13:
+    # das Scoreboard zeigte und lief immer 5 Minuten).
+    test "warmup_minutes der App gilt fuer beide Spieler, Timer und Anzeige" do
+      result = StartGameProcessor.new(region: @nbv,
+        payload: start_payload(external_id: "game-sg-w3").merge(warmup_minutes: 3)).call
+      tm = result.table_monitor
+
+      assert_equal 3, tm.game.data["warmup_minutes"]
+      assert_equal [3, 3], [tm.warmup_minutes("a"), tm.warmup_minutes("b")]
+
+      reflex = TableMonitorReflex.allocate
+      reflex.define_singleton_method(:element) { OpenStruct.new(dataset: {id: tm.id}) }
+      freeze_time do
+        reflex.send(:warmup_state_change, "a")
+        tm.reload
+        assert_equal 3.minutes.from_now, tm.timer_finish_at, "Timer laeuft 3 Minuten, nicht 5"
+      end
+    end
+
+    test "ohne warmup_minutes bleibt der Turnier-Wert (Gegenprobe)" do
+      result = StartGameProcessor.new(region: @nbv, payload: start_payload(external_id: "game-sg-w0")).call
+      tm = result.table_monitor
+
+      refute tm.game.data.key?("warmup_minutes")
+      assert_equal @tournament.time_out_warm_up_first_min, tm.warmup_minutes("a")
+    end
+
+    # Plan 29-01 Task 4 (GP Biathlon: Maechel ohne Logo): Verein der Meldeliste je Spieler.
+    test "participants[].club_id landet an der GameParticipation, das Scoreboard zeigt dessen Logo" do
+      meld = clubs(:club_bochum)
+      meld.update_columns(logo: "https://example.test/bochum.png")
+      payload = start_payload(external_id: "game-sg-club")
+      payload[:participants][0] = payload[:participants][0].merge(club_id: meld.id)
+      tm = StartGameProcessor.new(region: @nbv, payload: payload).call.table_monitor
+
+      gp_a = tm.game.game_participations.find_by(role: "playera")
+      gp_b = tm.game.game_participations.find_by(role: "playerb")
+      assert_equal meld.id, gp_a.data["club_id"]
+      refute gp_b.data.to_h.key?("club_id"), "ohne club_id kein Vermerk"
+
+      options = tm.get_options!(:de) # player_a = Rolle playera (gps nach role sortiert)
+      assert_equal "https://example.test/bochum.png", options[:player_a][:logo]
+      assert_not_equal "https://example.test/bochum.png", options[:player_b][:logo], "Gegenseite unberuehrt"
+    end
+
+    test "Meldelisten-Verein ohne Logo: Rueckfall auf das Logo von Player#club" do
+      meld = clubs(:club_bochum)
+      meld.update_columns(logo: nil)
+      home = clubs(:bcw)
+      home.update_columns(logo: "https://example.test/bcw.png")
+      payload = start_payload(external_id: "game-sg-club-nologo")
+      payload[:participants][0] = payload[:participants][0].merge(club_id: meld.id)
+      tm = StartGameProcessor.new(region: @nbv, payload: payload).call.table_monitor
+      player = tm.game.game_participations.find_by(role: "playera").player
+      SeasonParticipation.create!(player: player, season: seasons(:current), club: home)
+
+      assert_equal "https://example.test/bcw.png", TableMonitor.find(tm.id).get_options!(:de)[:player_a][:logo]
+    end
+
+    test "nach switch_players bleibt das Logo beim richtigen Spieler" do
+      meld = clubs(:club_bochum)
+      meld.update_columns(logo: "https://example.test/bochum.png")
+      payload = start_payload(external_id: "game-sg-club-sw")
+      payload[:participants][0] = payload[:participants][0].merge(club_id: meld.id)
+      tm = StartGameProcessor.new(region: @nbv, payload: payload).call.table_monitor
+      jaspers = tm.game.game_participations.find_by(role: "playera").player
+
+      tm.switch_players
+      gp = tm.game.game_participations.reload.find_by(player_id: jaspers.id)
+
+      assert_equal "playerb", gp.role, "Testvoraussetzung: Rollen getauscht"
+      assert_equal meld.id, gp.data["club_id"], "der Verein wandert mit dem Spieler"
+    end
+
     test "ungebundener Tisch wird abgelehnt" do
       other_mon = TableMonitor.create!(state: "ready", data: {})
       other_table = tables(:two)

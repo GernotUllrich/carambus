@@ -168,6 +168,36 @@ is only needed when the app is served from a different server than Carambus.
     memory pressure without warning — it is gone, and the app does not fetch it back from Carambus. The backup is the
     only safeguard; it takes ten seconds.
 
+### Lag: the running card follows the scoreboard {#ausstossen}
+
+If the player on the right wins the lag, the players change sides on the scoreboard — whoever breaks stands on the
+left. The app takes this over by itself: in the „Spiele & Gruppen“ tab the running card shows the game in the
+scoreboard's order within about 20 seconds, with the note „Reihenfolge wie auf dem Scoreboard“ (order as on the
+scoreboard). Swapping by hand is no longer needed. The **„⇄ Spieler tauschen“** button (swap players) remains for
+when the app runs offline or the server cannot match the players unambiguously. Results are matched by player
+anyway, not by side.
+
+### Changing KO pairings {#ko-paarungen}
+
+In the „Platzierungs-/Finalrunde“ card („Spiele & Gruppen“ tab) every KO round that has alternatives shows a selection
+**„Paarungen Viertelfinale“**, **„Paarungen Halbfinale“** etc. Whoever is chosen in a game swaps places with the current
+player. Swaps only happen between equals: winners with winners, group winners with group winners, runners-up with
+runners-up — so a quarter-final "group winners against runners-up" can be set crosswise, for example. This works already
+during the group phase (then „Gruppe 1, Platz 1“ is shown instead of a name) and **until a game of the round has been
+called**. If a game then has two players from the same group, „beide aus Gruppe N“ (both from group N) is shown — allowed,
+but visible. Games whose places come from the same group (qualifier "2nd against 3rd") and plans with seeding-list places
+offer no selection.
+
+### Releasing and re-binding tables {#tische-loesen}
+
+When not all tables are needed towards the end of a tournament, the tournament director releases them one by one
+for club play: in the table bar („Spiele & Gruppen“) every **free** table carries an **✕**. After confirming, the
+table is no longer bound to the tournament, disappears from the tournament overview and stays greyed out as
+„gelöst“ (released) in the bar. **„⟲ einbinden“** brings it back so it can be played on again.
+
+An occupied table has no ✕ — finish the game and fetch the result, or withdraw the call („Ansetzen zurücknehmen“)
+first. Carambus itself refuses to release a table while a result on it has not been fetched yet, and says why.
+
 In the correct state the „Setup“ tab shows **„🔗 Attached an Carambus-Turnier #&lt;tournament id&gt;“**, and the top
 right reads „Carambus: verbunden“ (connected).
 
@@ -220,6 +250,121 @@ the assistant, or choose the players in the setup with „📥 Clubs laden“ (l
     - **Not back into the ClubCloud:** the app uploads nothing to the ClubCloud. In the „Endstand“ tab it exports the
       final ranking in ClubCloud format („📄 Rangliste (ClubCloud)“) and the matches („📄 Spiele-CSV“); the tournament
       director makes the entry in the ClubCloud.
+
+## DBU Grand Prix Biathlon {#gp-biathlon}
+
+For the DBU Grand Prix Biathlon (tender "Teilungsliste 4 Billards", 10–32 starters) the plan scheme
+has its own mode. The plan is built only at the start from the number of starters — late entries
+before the registration deadline just shift the group split. The game runs as the app's **own
+tournament**, not attached to the DBU tournament in Carambus.
+
+1. **Open the app** and establish the **Carambus connection** at the top right (green). In the box
+   **"Neues Turnier"** choose the scheme **"🗂 TournamentPlan (T01–T24)"**, enter a title (e.g.
+   "23. DBU Grand Prix Biathlon"), press **"Turnier anlegen"** and open the tournament under
+   "Turniere". The box "Offene Meldelisten (ClubCloud)" does not help here — it only shows
+   ClubCloud registration lists of your own region.
+2. Setup, card **"1 · Turnierplan"**: **"🎯 DBU Grand Prix Biathlon"**.
+3. Card **"2 · Teilnehmer"**: enter the **Carambus-Turnier-Nr.** of the DBU tournament (the number
+   in the address of the tournament page, `…/tournaments/<no.>`) and **"📥 Meldeliste
+   übernehmen"**. Taking it over again after the deadline **replaces** the list.
+4. **Build the seeding list:** the registration list is not a seeding list. Under **"Setzliste aus
+   der Deutschen Rangliste Biathlon"** paste the text of the DBU ranking (PDF) and press **"↕
+   Setzliste aus Rangliste bilden"**. Registered players with a rank come first by place, everyone
+   without a rank after them in registration order. If a first name differs by one letter (e.g.
+   Detlev/Detlef) and exactly one ranking line fits, the app still links them and reports it
+   separately ("Abweichende Schreibweise übernommen — bitte prüfen"). Whoever still ended up at the
+   end without a rank is listed in the report; correct the rest by hand with **▲▼**. Note: pressing
+   "Setzliste aus Rangliste bilden" again replaces manual corrections with the ranking order.
+5. The preview shows groups, number of games and goals per phase, e.g. "4 Gruppen (3×6er + 1×5er) ·
+   55 Gruppenspiele 10/15/120".
+6. Load and pick tables under **"3 · Tische"**, then **"🏁 Turnier erzeugen"**.
+
+**Mode by number of starters:**
+
+| Starters | Groups | Advance | Group goal |
+|---|---|---|---|
+| 24–32 | 8 (staircase system; the groups of 3 result from the last row) | groups of 4: 1st + 2nd; groups of 3: 1st directly, 2nd vs. 3rd (qualifier, 10/15/120) → round of 16, 10/20/120 | 32–30: 10/15/120 · 29–26: 10/20/120 · 25–24: 15/20/180 |
+| 16–23 | 4 | 1st + 2nd → quarter-final | 23–21: 10/15/120 · 20–18: 10/20/120 · 17–16: 15/20/180 |
+| 10–15 | 2 | 1st–4th → quarter-final | 15–14: 10/15/120 · 13–12: 10/20/120 · 11–10: 15/30/180 |
+
+Quarter-final, semi-final and final: **15/30/180**. The DBU tender Grands Prix Kegel (V2,
+2024-09-10) applies:
+
+- **Groups** in a staircase system from the seeding list (§ 2.3 (1)). If more than two players of
+  one club end up in a group, the app warns; swap by hand with ▲▼ (§ 2.3 (2)).
+- **Group ranking:** match points (2/1/0), then average, then three-cushion points (§ 2.2 (3)). The
+  average here is **own ÷ opponent's points**, not points ÷ innings.
+- **KO seeded**, best against worst: quarter-final 1–8, 5–4, 3–6, 7–2 (§ 2.3 (4)–(5)), round of 16
+  accordingly 1–16, 8–9, 5–12, 4–13, 3–14, 6–11, 7–10, 2–15. The seeding is shown as a table in the
+  "Spiele & Gruppen" tab and in the final standings.
+- **Changing the pairings of the first KO round:** in the "Spiele & Gruppen" tab, card
+  "Platzierungs-/Finalrunde", choose under **"Paarungen"** between **"Gesetzt nach Rangliste"**
+  (seeded by ranking) and **"Gruppen über Kreuz"** (groups crosswise; 4 groups: A1–B2, C1–D2 |
+  B1–A2, D1–C2; 2 groups: A1–B4, B2–A3 | B1–A4, A2–B3; 8 groups accordingly, with the qualifier
+  winner in place of the runner-up). Single players can be swapped per game; the card then shows
+  "Von Hand geändert". This works **until the first KO game has started**. The mode can be chosen
+  **already during the group phase** under **„Paarungen Viertelfinale“** (or round of 16) — the games
+  then show where their players come from („Gruppe 1, Platz 1 – Gruppe 2, Platz 2“). After choosing
+  „Gruppen über Kreuz“ the group places can already be swapped per game — any pairing is possible,
+  e.g. „Gruppe 1, Platz 1 – Gruppe 4, Platz 2“; names appear once all group and qualifier games are
+  finished. Make the choice before
+  „▶ Freie Tische belegen“ (fill free tables): that calls the first KO round at once, after which it is fixed.
+- **Changing the pairings of later KO rounds** (quarter-final after the round of 16, semi-final): the
+  same card shows **"Paarungen Halbfinale"** etc. per round, with a selection per slot. Whoever is
+  chosen swaps places with the current player — winners only with winners. This works even before
+  the winners are known, and **until a game of that round has been called**; again after
+  „Ansetzen zurücknehmen“ (withdraw call). Changed games carry „Paarung geändert“ (pairing changed;
+  the tooltip names where the player would have come from according to the plan);
+  **„Paarung laut Plan“** (pairing as planned) reverts it. The final offers no selection — there is
+  no alternative.
+- **No third-place match**, third place shared. Places 5–8 (and 9–16) by the average of the lost
+  KO game (§ 2.3 (6)).
+- **Warm-up time** 3 minutes per player before every game (§ 5.1 (4)); the app sends it to the
+  scoreboard.
+
+The round of 16 or quarter-final becomes ready only once all group and qualifier games are
+finished; on the second day the same tournament is continued.
+
+**Game order from the DBU schedule:** the tender does not prescribe an order for the group games —
+the organiser's schedule is binding. In the setup of the running tournament, card **"Spielfolge
+(DBU-Zeitplan)"**, paste the game list and press **"↕ Spielfolge übernehmen"**. Easiest is straight
+from the organiser's Excel file: in sheet **"Zeitplan"** select everything, copy, paste. What counts is the
+**planned time** ("09:00 Uhr" below the game), not start and end; header, section and KO rows are
+skipped. Without the Excel file, plain text works too, one game per line ("game time player – player",
+e.g. "5 09:00 Muster – Beispiel"). The app matches each
+line to a group game via the players and reports what it cannot match and which group games are
+missing from the list. It then plays the group stage in this order: the next games are at the top,
+one round is one time slot of the schedule. **"✕ Spielfolge entfernen"** restores the app's own order.
+
+**During the tournament:**
+
+1. "Spiele & Gruppen" tab: **"▶ Freie Tische belegen"** puts the next games on the scoreboards.
+2. After every game **"📥 Ergebnis holen"**. Points, innings, high run and three-cushion points
+   come from the scoreboard. By hand ("✎ Ergebnis erfassen"), enter the three-cushion points in
+   "3B-Pkt".
+3. **If the score sheet differs:** use **"✎ Korrigieren"** on the finished game. This works as long
+   as no started or played follow-up game builds on the result — otherwise the app refuses and
+   names the game. Group games can therefore be corrected until the KO stage starts, a KO game
+   until the game of its winner starts. The old result is kept, the game is marked as "korrigiert";
+   the scoreboard keeps the originally confirmed result.
+4. **Back up after every round** ("Endstand" tab, "💾 Sicherung speichern") — see
+   [Running a plan tournament](#fuehren).
+5. **After a Carambus deploy, reload the app on all devices.** An open page otherwise keeps sending
+   the old version.
+
+**DBU online portal:** Carambus does not report the results to the portal (§ 2.4). The tournament
+director enters them; the "📄 Spiele-CSV" in the "Endstand" tab helps with that.
+
+The app sends the variant of the current phase with every game to the scoreboard; the
+[Biathlon scoring](../players/biathlon.md) applies there.
+
+!!! note "As of 2026-10-15"
+    - The **qualifier rule for 24–32 starters** (groups of 3: 2nd vs. 3rd of the same group) is still
+      a provisional decision; the tender does not regulate it. It plays no role at the GP on
+      17–18 October (fewer than 20 starters).
+    - The seeding list is matched to the ranking by **name** (the ranking has no DBU numbers).
+      Reordering in the Carambus web therefore only affects players without a rank — make
+      **manual corrections in the app**.
 
 ## After the tournament — the nightly run {#aufraeumen}
 

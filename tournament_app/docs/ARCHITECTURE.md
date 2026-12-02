@@ -23,8 +23,7 @@ index.html                       ← Launcher = Turnier-Manager (self-contained)
 schemes/
   3band-team/index.html          ← bestehende 3-Band-App (self-contained, unverändert)
   doppelko/
-    index.html                   ← Doppel-KO (self-contained: CSS+Kern+Engine+Controller inline)
-    bracket.test.mjs             ← Node-Test (extrahiert die Engine aus index.html)
+    index.html                   ← allgemeines KO (EKO/DKO/Hybrid, self-contained; Engine = shared/ko-engine.js inline)
 shared/
   carambus-core.js               ← KANONISCHER Kern (window.Carambus) — NICHT zur Laufzeit geladen
   carambus-core.css             ← KANONISCHES Theme — NICHT zur Laufzeit geladen
@@ -112,8 +111,12 @@ Mehr braucht es nicht.
 
 ## Tests / Verifikation
 
-- `node schemes/doppelko/bracket.test.mjs` — extrahiert die Doppel-KO-Engine aus der
-  HTML und prüft sie (8/16/32, Bracket-Reset, Freilose).
+- `node tools/test-ko-engine.mjs` — prüft die KO-Engine (`shared/ko-engine.js`, inline im
+  doppelko-Schema) gegen alle Registry-Pläne, voll besetzt und mit Freilosen, dazu den
+  DKO-Bracket-Reset; Exit 1 bei Fehlern. (Der frühere `schemes/doppelko/bracket.test.mjs`
+  prüfte die alte, seit `029a4d6` ersetzte Engine und ist entfernt.)
+- `node schemes/plan/plan-engine.test.mjs`, `node schemes/plan/biathlon-gp.test.mjs` — Plan-Engine
+  und DBU Grand Prix Biathlon.
 - `node tools/check-core-sync.mjs` — Kern-Sync.
 - Browser-Smoke: per `./serve.sh` (oder Doppelklick) Launcher → Schema → Offline-Durchlauf.
 
@@ -123,7 +126,7 @@ Mehr braucht es nicht.
 |---|---|---|---|
 | 3-Band Mannschaft | `3band-team` | stabil | self-contained; **instanzfähig**; nutzt den `shared/`-Kern (Verbindungs-/Auth-/Fetch-Primitive dedupliziert via `core-js`-Marker). Eigenes CSS + Verbindungs-Modal (mit `tournament_cc_id`) bleiben; höhere Carambus-Funktionen noch bespoke |
 | Doppel-KO (Einzel) | `doppelko` | beta | nutzt den `shared/`-Kern via Inline-Marker; Live- + Offline-Modus |
-| TournamentPlan (T01–T24) | `plan` | beta | **datengetrieben**: interpretiert Carambus-`executor_params` (Gruppen + Finalrunde) app-seitig; Engine inline (`PLAN-ENGINE`-Block, Node-getestet via `plan-engine.test.mjs`). Nutzt `disciplines`-Endpoint (Pläne+Params) + Demo-Pläne offline. Spec: `docs/tournament-plan-executor.md` |
+| TournamentPlan (T01–T24) | `plan` | beta | **datengetrieben**: interpretiert Carambus-`executor_params` (Gruppen + Finalrunde) app-seitig; Engine inline (`PLAN-ENGINE`-Block, Node-getestet via `plan-engine.test.mjs`). Nutzt `disciplines`-Endpoint (Pläne+Params) + Demo-Pläne offline. Dazu der **DBU Grand Prix Biathlon** (Plan aus der Starterzahl 10–32, Variante je Phase, Test `biathlon-gp.test.mjs`). Spec: `docs/tournament-plan-executor.md` |
 
 ## Doppel-KO im Detail
 

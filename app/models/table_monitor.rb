@@ -707,6 +707,19 @@ class TableMonitor < ApplicationRecord
   # Kennt der Spieler den Tisch schon? — true, wenn er im selben Turnier (bzw. Spieltag)
   # bereits eine beendete Partie an derselben Tischnummer gespielt hat. Steuert die
   # Einspielzeit: time_out_warm_up_follow_up_min statt time_out_warm_up_first_min.
+  # Einspielzeit in Minuten fuer Spieler "a"/"b". Schickt die App sie mit start_game
+  # (game.data["warmup_minutes"], GP Kegel § 5.1: 3 Minuten je Sportler vor jeder Begegnung),
+  # gilt sie fuer beide Spieler; sonst Turnier-Wert neuer/bekannter Tisch, ohne Turnier 5.
+  def warmup_minutes(player)
+    game_data = game&.data
+    explicit = game_data["warmup_minutes"] if game_data.is_a?(Hash)
+    return explicit.to_i if explicit.present?
+    return 5 if tournament_monitor.blank?
+
+    key = send(:"player_#{player}_on_table_before") ? :time_out_warm_up_follow_up_min : :time_out_warm_up_first_min
+    tournament_monitor.tournament.send(key) || 5
+  end
+
   def player_on_table_before?(role)
     return false if game.blank? || game.tournament_id.blank? || game.table_no.blank?
 
@@ -1339,9 +1352,19 @@ class TableMonitor < ApplicationRecord
     true
   end
 
+  # Anzuzeigende Runde: App-Turniere fuehren die Runden selbst und schicken sie mit start_game
+  # (game.data["round_no"]); der TournamentMonitor bleibt dort auf current_round 1. Sonst wie bisher.
+  # Bewusst nicht games.round_no — das steuert im Turnierablauf Gruppen-/Rundenlogik.
+  def display_round(for_game = game, for_tournament_monitor = tournament_monitor)
+    game_data = for_game&.data
+    (game_data["round_no"] if game_data.is_a?(Hash)).presence || for_tournament_monitor&.current_round
+  end
+
   def follow_up?
     override = bk_follow_up_override
     return false if override == false
+    # Biathlon: kein Nachstoss (DBU-Regeln §3.2), unabhaengig von allow_follow_up des Turniers.
+    return false if discipline == "Biathlon"
 
     left_player_id = data["fixed_display_left"].blank? ? data["current_kickoff_player"] : data["current_left_player"]
     right_player_id = left_player_id == "playera" ? "playerb" : "playera"
@@ -1479,8 +1502,14 @@ class TableMonitor < ApplicationRecord
     false
   end
 
-  def undo
-    Rails.logger.debug { "-----------------m6[#{id}]---->>> undo <<<------------------------------------------" }
+  # Nimmt die letzte EINGABE zurueck (Knopf "undo" am Scoreboard, TableMonitorReflex#undo).
+  #
+  # Plan 32-01: hiess bis dahin `undo` und ueberdeckte damit das gleichnamige AASM-Ereignis
+  # (`event :undo`, set_over/playing -> playing). Zweimal zur Falle geworden: Phase 27 (der Rueckweg
+  # ins Spiel blieb in set_over) und Phase 31 (Satzspiel-Rueckweg musste daran vorbeigebaut werden).
+  # Seitdem bedeutet `tm.undo` nur noch den Zustandswechsel.
+  def undo_last_input
+    Rails.logger.debug { "-----------------m6[#{id}]---->>> undo_last_input <<<------------------------------------------" }
     if playing? || set_over?
       current_role = data["current_inning"]["active_player"]
       if data[current_role]["discipline"] == "14.1 endlos"
@@ -1609,6 +1638,8 @@ class TableMonitor < ApplicationRecord
       # which is the case for all BK-* except BK-2kombi). Nil round-trips
       # harmlessly for non-BK games (karambol/snooker/pool).
       "bk2_options" => data["bk2_options"],
+      # Biathlon: Rueckspiel in derselben Variante (sonst Defaults 15/30). Nil fuer alle anderen.
+      "biathlon" => data["biathlon"],
       "first_break_choice" => data["first_break_choice"],
       "warntime" => data["warntime"].to_i,
       "gametime" => data["gametime"].to_i,
@@ -1660,7 +1691,7 @@ class TableMonitor < ApplicationRecord
     no_followup_phase = case data["free_game_form"]
                         when "bk_2plus", "bk50", "bk100" then true
                         when "bk2_kombi" then bk2_kombi_current_phase == "direkter_zweikampf"
-                        else false
+                        else discipline == "Biathlon" # §3.2: kein Nachstoss
                         end
     if no_followup_phase && data["playera"]["balls_goal"].to_i.positive? &&
         (data["playera"]["result"].to_i >= data["playera"]["balls_goal"].to_i ||
@@ -1768,7 +1799,7 @@ class TableMonitor < ApplicationRecord
     no_innings_limit_phase = case data["free_game_form"]
                              when "bk_2plus" then true
                              when "bk2_kombi" then bk2_kombi_current_phase == "direkter_zweikampf"
-                             else false
+                             else discipline == "Biathlon" # Grenze nur fuer Dreiband, data["biathlon"]
                              end
     if data["playera"]["balls_goal"].to_i.positive? && (data["playera"]["result"].to_i >= data["playera"]["balls_goal"].to_i ||
       data["playerb"]["result"].to_i >= data["playerb"]["balls_goal"].to_i) &&

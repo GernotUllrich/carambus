@@ -144,6 +144,7 @@ details summary:hover { color: var(--accent); }
 .table-chip { padding: 8px 14px; border-radius: 8px; border: 1px solid var(--border); background: var(--panel2); font-size: 13px; min-width: 120px; }
 .table-chip .tname { font-weight: 600; } .table-chip .who { color: var(--muted); font-size: 12px; }
 .table-chip.free { border-color: rgba(76,175,80,.45); } .table-chip.busy { border-color: rgba(255,152,0,.5); }
+.table-chip.released { opacity: .55; border-style: dashed; } .table-chip .chip-act { margin-left: 6px; padding: 1px 7px; font-size: 12px; }
 .m-card { background: var(--panel); border: 1px solid var(--border); border-radius: 7px; padding: 9px 11px; margin-bottom: 8px; font-size: 13px; }
 .m-card.ready { border-color: var(--accent); } .m-card.running { border-color: var(--warn); } .m-card.done { opacity: .72; }
 .m-top { display: flex; justify-content: space-between; align-items: center; margin-bottom: 6px; }
@@ -154,6 +155,7 @@ details summary:hover { color: var(--accent); }
 .m-actions { display: flex; gap: 6px; flex-wrap: wrap; margin-top: 8px; align-items: center; }
 .m-actions .btn { padding: 5px 10px; font-size: 12px; } .m-actions select { width: auto; padding: 4px 6px; font-size: 12px; }
 .res-inputs { display: grid; grid-template-columns: 1fr 58px 58px 58px; gap: 5px; margin-top: 6px; font-size: 12px; align-items: center; }
+.res-inputs.b3 { grid-template-columns: 1fr 58px 58px 58px 58px; }
 .res-inputs input { width: 100%; min-width: 0; box-sizing: border-box; padding: 4px 6px; font-size: 13px; text-align: right; } .res-inputs .lbl { color: var(--muted); font-size: 10px; text-transform: uppercase; }
 .groups-grid { display: grid; grid-template-columns: repeat(auto-fit, minmax(320px, 1fr)); gap: 14px; }
 .standings-table td.rk { color: var(--gold); font-weight: bold; text-align: center; }
@@ -453,12 +455,15 @@ window.Carambus = (function () {
     return body;
   }
 
-  async function createTournament({ externalId, title, location, discipline, region = regionShortname() }) {
+  // endDate "YYYY-MM-DD" = letzter Turniertag (Carambus: gilt bis Tagesende). Bis dahin gibt
+  // der Mitternachtslauf die Tische nicht frei. Auch beim idempotenten zweiten Aufruf nachreichbar.
+  async function createTournament({ externalId, title, location, discipline, endDate = null, region = regionShortname() }) {
     const body = {
       region: { shortname: region }, external_id: externalId, title,
       location: location.id != null ? { id: location.id } : { cc_id: location.cc_id }
     };
     if (discipline) body.discipline = { name: discipline };
+    if (endDate) body.end_date = endDate;
     const { body: resp } = await carambusFetch("/api/external_tournament/tournament", { method: "POST", body });
     return resp.tournament || {};
   }
@@ -480,7 +485,7 @@ window.Carambus = (function () {
     });
     return body;
   }
-  async function startGame({ externalId, tournamentId = null, gameExternalId, tableName, tableId = null, participants, format = {}, region = regionShortname() }) {
+  async function startGame({ externalId, tournamentId = null, gameExternalId, tableName, tableId = null, participants, format = {}, roundNo = null, region = regionShortname() }) {
     const payload = {
       region: { shortname: region }, ...tournamentRef({ tournamentId, externalId }), table: tableRef(tableId, tableName),
       external_id: gameExternalId,
@@ -492,6 +497,9 @@ window.Carambus = (function () {
       participants
     };
     if (format.initial_red_balls != null) payload.initial_red_balls = format.initial_red_balls; // Snooker
+    if (format.biathlon) payload.biathlon = format.biathlon; // { balls_goal_3b, innings_goal_3b } — Gesamtziel steht in participants[].balls_goal
+    if (format.warmup_minutes > 0) payload.warmup_minutes = format.warmup_minutes; // Einspielzeit je Spieler (sonst Turnier-Wert neuer/bekannter Tisch)
+    if (roundNo != null) payload.round_no = roundNo; // Anzeige „Runde n“ in Warmup/Scoreboard (sonst TournamentMonitor, bei App-Turnieren immer 1)
     const { body } = await carambusFetch("/api/external_tournament/start_game", { method: "POST", body: payload });
     return body;
   }
@@ -499,6 +507,27 @@ window.Carambus = (function () {
     const { status, body } = await carambusFetch("/api/external_tournament/acknowledge_result", {
       method: "POST",
       body: { region: { shortname: region }, ...tournamentRef({ tournamentId, externalId }), game: { external_id: gameExternalId } }
+    });
+    return { status, body };
+  }
+  // Phase 30-01: Seitenbelegung der laufenden App-Spiele (rein lesend). Das Ausstossen am Tisch
+  // tauscht die Rollen; die App gleicht damit ihre Laufend-Anzeige ab. Fehler (auch 404 von einem
+  // Server ohne den Endpunkt) kommen als CarambusError — der Aufrufer bleibt dann beim Handknopf.
+  async function runningGames({ externalId, tournamentId = null, region = regionShortname() }) {
+    const params = new URLSearchParams();
+    params.set("region", region);
+    if (tournamentId != null && String(tournamentId).trim() !== "") params.set("tournament_id", tournamentId);
+    else params.set("tournament_external_id", externalId);
+    const { status, body } = await carambusFetch("/api/external_tournament/running_games?" + params.toString());
+    return { status, body };
+  }
+  // Phase 28-01: Ein versehentlich angesetztes Spiel zuruecknehmen. Gibt den Tisch frei und
+  // haelt ihn am Turnier gebunden — `still_bound` im Body ist der Wert, an dem die App
+  // erkennt, ob ein spaeterer start_game durchgeht. 409 = auf dem Tisch wurde schon gespielt.
+  async function cancelGame({ externalId, tournamentId = null, gameExternalId, force = false, region = regionShortname() }) {
+    const { status, body } = await carambusFetch("/api/external_tournament/cancel_game", {
+      method: "POST",
+      body: { region: { shortname: region }, ...tournamentRef({ tournamentId, externalId }), game: { external_id: gameExternalId }, force }
     });
     return { status, body };
   }
@@ -640,7 +669,9 @@ window.Carambus = (function () {
   }
   function tableNo(t) { const m = String(t == null ? "" : t).match(/\d+/); return m ? parseInt(m[0], 10) : null; }
   function csvCell(v) { const s = (v == null ? "" : String(v)); return /[";\n]/.test(s) ? `"${s.replace(/"/g, '""')}"` : s; }
-  function buildCsv(rows) { return rows.map(r => r.map(csvCell).join(";")).join("\n"); }
+  // Jede Zeile endet mit Zeilenumbruch, auch die letzte — manche Import-Routinen verwerfen eine
+  // unterminierte letzte Zeile (bei der Spiele-CSV wäre das das Finale).
+  function buildCsv(rows) { return rows.map(r => r.map(csvCell).join(";") + "\n").join(""); }
   function downloadText(filename, text, mime = "text/csv") {
     const blob = new Blob([text], { type: mime });
     const a = document.createElement("a");
@@ -955,7 +986,7 @@ window.Carambus = (function () {
     carambusFetch, ping,
     api: {
       fetchClubs, fetchClubPlayers, fetchPlayerRankings, fetchTables, fetchDisciplines, fetchRegistrationLists, fetchSeeding,
-      createTournament, lockTable, startGame, acknowledgeResult, endTournament, cleanPlayerRef,
+      createTournament, lockTable, startGame, acknowledgeResult, runningGames, cancelGame, endTournament, cleanPlayerRef,
       pushTournamentResult,
       fetchRoundResult, fetchAllRoundResults,
       fetchParty, partyGameResult, partyClose
@@ -972,7 +1003,7 @@ window.Carambus = (function () {
 "use strict";
 function roundNo(key){ const m=/^r(\d+)$/.exec(key); return m?parseInt(m[1],10):null; }
 function isGroupKey(k){ return /^g\d+$/.test(k); }
-const META_KEYS = new Set(["RK","GK","rules"]);
+const META_KEYS = new Set(["RK","GK","rules","RKP","biathlon","dist","rank","koseed","warmup"]);
 function parsePairing(str){ const m=String(str).split(/\s*-\s*/).map(s=>parseInt(s.trim(),10)); return [m[0],m[1]]; }
 
 function parsePlan(executorParams, opts={}){
@@ -989,7 +1020,9 @@ function parsePlan(executorParams, opts={}){
       const g=parsePlacementGame(key,val); if(g) games.push(g);
     }
   }
-  return { groups: groups.sort((a,b)=>a.n-b.n), games, rk: Array.isArray(p.RK)?p.RK.slice():[], gk: p.GK??null };
+  return { groups: groups.sort((a,b)=>a.n-b.n), games, rk: Array.isArray(p.RK)?p.RK.slice():[], gk: p.GK??null,
+           rkp: Array.isArray(p.RKP)?p.RKP.slice():null, biathlon: p.biathlon||null, dist: p.dist||null,
+           rank: p.rank||null, koseed: Array.isArray(p.koseed)?p.koseed.slice():null, warmup: p.warmup||null };
 }
 function parseGroupGames(n,sq,nrepeats,opts={}){
   const out=[]; const seen=new Set();
@@ -1031,7 +1064,10 @@ function parsePlacementGame(key,val){
   if(!rounds.length) return null;
   const [rKey,tableMap]=rounds[0]; const round=roundNo(rKey);
   const [table,refs]=Object.entries(tableMap)[0]||[]; const arr=Array.isArray(refs)?refs:[];
-  return {key,kind:"placement",round,table,a:arr[0]??null,b:arr[1]??null};
+  const g={key,kind:"placement",round,table,a:arr[0]??null,b:arr[1]??null};
+  // optionale Sperre: Spiel erst, wenn diese Spiele fertig sind ("groups" = alle Gruppenspiele)
+  if(Array.isArray(val.needs)&&val.needs.length) g.needs=val.needs.slice();
+  return g;
 }
 function groupGamesOf(plan){ return plan.games.filter(g=>g.kind==="group"); }
 function placementGamesOf(plan){ return plan.games.filter(g=>g.kind==="placement"); }
@@ -1067,26 +1103,37 @@ function decideGame(res,ballsGoalA,ballsGoalB){
 }
 function groupStandings(groupPlayers,playedGames,order=["points","gd"]){
   const acc=new Map();
-  const ensure=p=>{ const id=pidOf(p); if(!acc.has(id)) acc.set(id,{player:p,points:0,result:0,innings:0,hs:0,bed:0,gd:0}); return acc.get(id); };
+  const ensure=p=>{ const id=pidOf(p); if(!acc.has(id)) acc.set(id,{player:p,points:0,result:0,innings:0,hs:0,bed:0,gd:0,games:0,opp:0,gdq:0,bestq:0,b3:0,ppg:0}); return acc.get(id); };
   groupPlayers.forEach(ensure);
   for(const g of playedGames){
     const d=decideGame(g.res,g.ballsGoalA,g.ballsGoalB);
     const A=ensure(g.a),B=ensure(g.b);
-    A.points+=d.pointsA; B.points+=d.pointsB;
-    A.result+=g.res.a?.balls??0; A.innings+=g.res.a?.innings??0;
-    B.result+=g.res.b?.balls??0; B.innings+=g.res.b?.innings??0;
+    A.points+=d.pointsA; B.points+=d.pointsB; A.games++; B.games++;
+    const ra=g.res.a?.balls??0, rb=g.res.b?.balls??0;
+    A.result+=ra; A.innings+=g.res.a?.innings??0; A.opp+=rb;
+    B.result+=rb; B.innings+=g.res.b?.innings??0; B.opp+=ra;
+    A.b3+=g.res.a?.b3??0; B.b3+=g.res.b?.b3??0;
+    A.bestq=Math.max(A.bestq,pointsQuotient(ra,rb)); B.bestq=Math.max(B.bestq,pointsQuotient(rb,ra));
     const hsA=g.res.a?.hs??0,hsB=g.res.b?.hs??0; if(hsA>A.hs)A.hs=hsA; if(hsB>B.hs)B.hs=hsB;
   }
-  for(const s of acc.values()) s.gd = s.innings>0?+(s.result/s.innings).toFixed(2):0;
-  return [...acc.values()].sort((x,y)=>{ let vx=0,vy=0; for(const k of order){vx=vx*1000+(x[k]||0);vy=vy*1000+(y[k]||0);} return vy-vx; });
+  for(const s of acc.values()){ s.gd = s.innings>0?+(s.result/s.innings).toFixed(2):0; s.gdq=pointsQuotient(s.result,s.opp); s.ppg=s.games?s.points/s.games:0; }
+  return [...acc.values()].sort(lexDesc(order));
 }
+// GD nach DBU-Ausschreibung GP Kegel § 2.2 Abs. 2c: eigene ÷ gegnerische Punkte
+function pointsQuotient(own,opp){ return opp>0?own/opp:(own>0?Infinity:0); }
+// lexikografisch absteigend über die genannten Kennzahlen
+function lexDesc(order){ return (x,y)=>{ for(const k of order){ const a=x[k]??0,b=y[k]??0; if(a!==b) return a>b?-1:1; } return 0; }; }
 // stabile Spieler-Identität (für Maps + Persistenz-Replay)
 function pidOf(p){ return p && (p.pid ?? (p.cc_id!=null?("cc"+p.cc_id):("s"+p.seed))); }
 
 function createRun(plan,players,opts={}){
   const ngroups=plan.groups.length, sizes=plan.groups.map(g=>g.pl);
-  const groups=ngroups?distributeToGroups(players,ngroups,sizes):{};
-  return { plan, players, ballsGoal:opts.ballsGoal??null, order:opts.order??["points","gd"], groups, results:{} };
+  const groups=ngroups?(plan.dist==="snake"?snakeDistribute(players,sizes):distributeToGroups(players,ngroups,sizes)):{};
+  // DBU GP Kegel § 2.2 Abs. 3/4: in der Gruppe Partiepunkte, GD (Punktverhältnis), Dreiband-Punkte;
+  // über Gruppen verschiedener Größe Partiepunkte je Partie
+  const gp=plan.rank==="dbu-gp";
+  return { plan, players, ballsGoal:opts.ballsGoal??null, order:opts.order??(gp?["points","gdq","b3"]:["points","gd"]),
+           crossOrder:gp?["ppg","gdq","b3"]:null, koOrder:opts.koOrder??null, groups, results:{} };
 }
 function groupComplete(run,n){ return run.plan.games.filter(g=>g.kind==="group"&&g.group===n).every(g=>run.results[g.key]); }
 function runGroupStandings(run,n){
@@ -1100,24 +1147,191 @@ function resolveSlot(run,ref){
   if((m=/^g(\d+)\.p(\d+)$/.exec(ref))){ const grp=run.groups[+m[1]]; return grp?(grp[+m[2]-1]??null):null; }
   if((m=/^g(\d+)\.rk(\d+)$/.exec(ref))){ const n=+m[1]; if(!groupComplete(run,n)) return null; return runGroupStandings(run,n)[+m[2]-1]?.player??null; }
   if(ref.startsWith("(")) return resolveComposite(run,ref);
+  if((m=/^ks\.rk(\d+)$/.exec(ref))){ const list=koSeedList(run); if(!list) return null;
+    // Eigene Reihenfolge der Turnierleitung (Schema „über Kreuz“ oder Tausch von Hand) statt der Setzung
+    if(run.koOrder) return memberStat(run,run.koOrder[+m[1]-1])?.player??null;
+    return list[+m[1]-1]?.player??null; }
   if((m=/^(.+)\.rk(\d+)$/.exec(ref))){ const r=run.results[m[1]]; if(!r||r.winner==null) return null; const rk=+m[2]; if(rk===1) return r.winner==="a"?r.a:r.b; if(rk===2) return r.winner==="a"?r.b:r.a; return null; }
   return null;
 }
 function resolveComposite(run,ref){
+  const g=/^\((.+)\)\.gk(\d+)$/.exec(ref); if(g) return resolveLosers(run,g[1].split(/\s*\+\s*/),+g[2]);
   const m=/^\((.+)\)\.rk(?:-rand-\d+-(\d+)|(\d+))$/.exec(ref); if(!m) return null;
   const rank=+(m[2]??m[3]); const members=m[1].split(/\s*\+\s*/); const subset=[];
   for(const member of members){ const st=memberStat(run,member.trim()); if(!st) return null; subset.push(st); }
-  const order=run.order;
-  subset.sort((x,y)=>{ let vx=0,vy=0; for(const k of order){vx=vx*1000+(x[k]||0);vy=vy*1000+(y[k]||0);} return vy-vx; });
+  subset.sort((x,y)=>lexDesc(run.crossOrder||run.order)(x,y)||((x.player?.seed??0)-(y.player?.seed??0)));
   return subset[rank-1]?.player??null;
+}
+// KO-Verlierer einer Runde nach dem GD ihres Spiels (eigene ÷ gegnerische Punkte), dann Höchstserie,
+// dann Setzplatz — DBU GP Kegel § 2.3 Abs. 6 (Plätze 5–8; 9–16 analog)
+function resolveLosers(run,members,rank){
+  const list=[];
+  for(const mem of members){ const mm=/^(.+)\.rk2$/.exec(mem.trim()); const r=mm&&run.results[mm[1]]; if(!r||r.winner==null) return null;
+    const side=r.winner==="a"?"b":"a", other=side==="a"?"b":"a";
+    list.push({player:side==="a"?r.a:r.b, q:pointsQuotient(r.res[side]?.balls??0,r.res[other]?.balls??0), hs:r.res[side]?.hs??0}); }
+  list.sort((x,y)=>lexDesc(["q","hs"])(x,y)||((x.player.seed??0)-(y.player.seed??0)));
+  return list[rank-1]?.player??null;
+}
+// Setzung der KO-Runde (DBU GP Kegel § 2.3 Abs. 4): Gruppenplatz, Partiepunkte je Partie, GD,
+// bester Einzel-GD (bestes Punktverhältnis einer Partie), Höchstserie; statt Auslosung der Setzplatz
+function koSeedList(run){
+  const ks=run.plan.koseed; if(!ks) return null; const list=[];
+  for(const {ref,place} of ks){ const st=memberStat(run,ref); if(!st) return null; list.push({...st,place,ref}); }
+  return list.sort((x,y)=>((x.place-y.place)||lexDesc(["ppg","gdq","bestq","hs"])(x,y)||((x.player.seed??0)-(y.player.seed??0))));
+}
+// KO-Paarungen beim Übergang in die Endrunde ändern (GP-Nachbereitung A). Die Spiele der ersten
+// KO-Runde verweisen auf ks.rk<n>; eine eigene Reihenfolge run.koOrder (Mitglieds-Refs wie g1.rk1
+// je Setzposition) ändert die Paarungen, ohne den Plan anzufassen — Ergebnisse bleiben zugeordnet.
+function koFirstGames(run){ return run.plan.games.filter(g=>/^ks\.rk\d+$/.test(g.a)&&/^ks\.rk\d+$/.test(g.b)); }
+function koEffectiveOrder(run){ const list=koSeedList(run); if(!list) return null; return run.koOrder?[...run.koOrder]:list.map(e=>e.ref); }
+// Name der ersten KO-Runde für die Oberfläche (Phase 28-04: „Paarungen Viertelfinale“ statt nur „Paarungen“)
+function koFirstRoundName(run){ const k=koFirstGames(run)[0]?.key??""; return /^8f/.test(k)?"Achtelfinale":/^qf/.test(k)?"Viertelfinale":/^hf/.test(k)?"Halbfinale":"erste KO-Runde"; }
+// Reihenfolge, die je erster KO-Partie das Paar [refA, refB] ergibt
+function koOrderFromPairs(run,pairs){
+  const games=koFirstGames(run), n=(run.plan.koseed||[]).length; if(pairs.length!==games.length) return null;
+  const order=new Array(n).fill(null);
+  games.forEach((g,i)=>{ order[+g.a.slice(5)-1]=pairs[i][0]; order[+g.b.slice(5)-1]=pairs[i][1]; });
+  return order.every(Boolean)?order:null;
+}
+// Gruppen über Kreuz: 4 und 8 Gruppen — obere Hälfte A1–B2, C1–D2 …, untere B1–A2, D1–C2 …;
+// 2 Gruppen (1.–4. weiter): A1–B4, B2–A3 | B1–A4, A2–B3. Ein Quali-Sieger tritt an die Stelle des Zweiten.
+function koCrossOrder(run){
+  const ks=run.plan.koseed||[], ng=run.plan.groups.length, at={};
+  for(const {ref,place} of ks){ const m=/^g(\d+)\.rk\d+$/.exec(ref)||/^quali(\d+)\.rk1$/.exec(ref); if(m) (at[+m[1]]??={})[place]=ref; }
+  const R=(g,pl)=>at[g]?.[pl]; let pairs;
+  if(ng===2) pairs=[[R(1,1),R(2,4)],[R(2,2),R(1,3)],[R(2,1),R(1,4)],[R(1,2),R(2,3)]];
+  else { const top=[],bottom=[]; for(let k=1;k<ng;k+=2){ top.push([R(k,1),R(k+1,2)]); bottom.push([R(k+1,1),R(k,2)]); } pairs=[...top,...bottom]; }
+  return pairs.every(p=>p[0]&&p[1])?koOrderFromPairs(run,pairs):null;
+}
+// Paarungen späterer KO-Runden ändern (Eingriff 2). Getauscht werden Plan-Verweise auf ein Spielergebnis
+// derselben Art — Sieger (<key>.rk1) nur mit Siegern, Verlierer (<key>.rk2) nur mit Verlierern — zwischen
+// den Partien einer Runde. Eine Klasse zählt nur, wenn ihre Plätze in mindestens zwei Partien liegen
+// (Finale allein, Finale + Spiel um Platz 3: keine Alternative). Die erste KO-Runde (ks.rk<n>) bleibt bei koOrder.
+// Overlay neben dem Plan: { <key>: { a?: <ref>, b?: <ref> } } — nur Abweichungen; executorParams bleibt unberührt.
+// Plan 28-05: dazu Gruppenplätze gleichen Rangs (g<N>.rk<k>) — Viertelfinale aus Gruppenersten gegen Gruppenzweite
+// (T-Pläne wie EK12) lässt sich so umpaaren wie das Halbfinale. Setzlisten- und zusammengesetzte Verweise bleiben außen vor.
+function koSwapClasses(plan){
+  const keys=new Set(plan.games.map(g=>g.key)), byClass=new Map();
+  const add=(g,side,ref,id,kind)=>{ if(!byClass.has(id)) byClass.set(id,{round:g.round,kind,slots:[]}); byClass.get(id).slots.push({key:g.key,side,ref}); };
+  // Eine Partie, deren beide Plätze (laut Plan) aus DERSELBEN Gruppe kommen, ist ein Ausspiel innerhalb der Gruppe
+  // (GP-Quali „2. vs. 3. derselben Gruppe“) — keine Paarung über Gruppen hinweg, also nicht tauschbar.
+  const grp=r=>/^g(\d+)\.rk\d+$/.exec((r??"").trim())?.[1];
+  for(const g of plan.games){ if(g.kind!=="placement") continue;
+    const pa=g.planA??g.a, pb=g.planB??g.b, intra=grp(pa)!=null&&grp(pa)===grp(pb);
+    for(const side of ["a","b"]){ const ref=side==="a"?pa:pb; let m;
+      if((m=/^(.+)\.rk([12])$/.exec(ref??""))&&keys.has(m[1])) add(g,side,ref,g.round+":rk"+m[2],"rk"+m[2]);
+      else if(!intra&&(m=/^g\d+\.rk(\d+)$/.exec((ref??"").trim()))) add(g,side,ref,g.round+":g"+m[1],"g-rk"+m[1]); } }
+  return [...byClass.values()].filter(c=>new Set(c.slots.map(s=>s.key)).size>=2);
+}
+// Overlay anwenden. Verworfen (dropped) wird eine Partie, deren Override nicht in die Tauschklasse ihres
+// Platzes passt (Key fehlt, Verweis fremd) oder deren Klasse danach keine Vertauschung der Planverweise mehr ist.
+function applyPairingOverrides(plan,ov){
+  const keys=Object.keys(ov||{}).filter(k=>ov[k]&&(ov[k].a!=null||ov[k].b!=null)); if(!keys.length) return {plan,dropped:[]};
+  const classes=koSwapClasses(plan), slotClass=new Map(), bad=new Set();
+  classes.forEach((c,i)=>c.slots.forEach(s=>slotClass.set(s.key+"."+s.side,i)));
+  for(const k of keys) for(const side of ["a","b"]){ const ref=ov[k][side]; if(ref==null) continue;
+    const ci=slotClass.get(k+"."+side); if(ci==null||!classes[ci].slots.some(s=>s.ref===ref)) bad.add(k); }
+  const sig=list=>[...list].sort().join("|");
+  for(let changed=true;changed;){ changed=false;
+    for(const c of classes){ const eff=c.slots.map(s=>bad.has(s.key)?s.ref:(ov[s.key]?.[s.side]??s.ref));
+      if(sig(eff)===sig(c.slots.map(s=>s.ref))) continue;
+      for(const s of c.slots) if(keys.includes(s.key)&&!bad.has(s.key)){ bad.add(s.key); changed=true; } } }
+  const games=plan.games.map(g=>{ if(!keys.includes(g.key)||bad.has(g.key)) return g;
+    const n={...g,planA:g.a,planB:g.b,overridden:[]};
+    for(const side of ["a","b"]){ const ref=ov[g.key][side]; if(ref!=null&&ref!==g[side]){ n[side]=ref; n.overridden.push(side); } }
+    return n.overridden.length?n:g; });
+  return {plan:{...plan,games},dropped:[...bad]};
+}
+// Neues Overlay nach Tausch der Plätze x und y ({key, side}) — nur innerhalb einer Tauschklasse, sonst null.
+// Plätze, die danach wieder dem Plan entsprechen, verschwinden aus dem Overlay.
+function swapPairingSlots(plan,ov,x,y){
+  if(x.key===y.key&&x.side===y.side) return null;
+  const has=(c,p)=>c.slots.some(s=>s.key===p.key&&s.side===p.side);
+  if(!koSwapClasses(plan).some(c=>has(c,x)&&has(c,y))) return null;
+  const planRef=p=>{ const g=plan.games.find(q=>q.key===p.key); return p.side==="a"?(g.planA??g.a):(g.planB??g.b); };
+  const cur=p=>ov?.[p.key]?.[p.side]??planRef(p);
+  const next=JSON.parse(JSON.stringify(ov||{}));
+  const put=(p,ref)=>{ if(ref===planRef(p)){ if(next[p.key]){ delete next[p.key][p.side]; if(!Object.keys(next[p.key]).length) delete next[p.key]; } }
+                       else (next[p.key]??={})[p.side]=ref; };
+  const rx=cur(x), ry=cur(y); put(x,ry); put(y,rx);
+  return next;
+}
+// Spielfolge der Gruppenphase nach einer vorgegebenen Liste (DBU-Zeitplan, GP-Nachbereitung B).
+// Es gibt keinen Algorithmus dafür; die Liste ist bindend. Je Zeile "<Partie> [<hh:mm>] <Spieler> – <Spieler>",
+// Spieler per Nachname oder Vor- und Nachname. Ergebnis: Partie-Nr., Zeit und Runde je Gruppenspiel
+// (Runde = Zeitfenster; ohne Zeiten Blöcke zu je <tables> Partien in Listenreihenfolge).
+// Aus Excel kopiert (Blatt „Zeitplan“ der DBU-Datei) kommt die Liste mit Tabs und je Partie in zwei
+// Zeilen: „Partie, Datum, Ist-Start, Ist-Ende, Spieler, -, Spieler, Tisch“ und darunter die Plan-Uhrzeit
+// („09:00 Uhr“). Die Runde ist die PLAN-Uhrzeit — Start/Ende sind nach dem Turnier ausgefüllt und
+// dürfen nicht zählen. Übersetzt ins Kurzformat. Enthält der Text keinen Tab, ist es schon das
+// Kurzformat und bleibt unverändert; sonst fallen Kopf-, Abschnitts- und KO-Platzhalterzeilen
+// („Ranking 1 - Ranking 8“, „(Gewinner aus Partie 1001)“) still weg.
+function gameOrderFromSheet(text){
+  if(!String(text||"").includes("\t")) return text;
+  const out=[]; let last=null;
+  const flush=()=>{ if(last) out.push(`${last.no}${last.time?" "+last.time:""} ${last.a} – ${last.b}`); last=null; };
+  String(text||"").split(/\r?\n/).forEach(line=>{
+    const c=line.split("\t").map(x=>x.trim()), dash=c.findIndex((x,i)=>i>0&&/^[-–—]$/.test(x));
+    if(/^\d+$/.test(c[0])&&dash>1&&c[dash-1]&&c[dash+1]){
+      flush();
+      if(!/^\(|^(ranking|rang|platz|sieger|gewinner|verlierer)\b/i.test(c[dash-1])) last={no:c[0],a:c[dash-1],b:c[dash+1],time:null};
+      return;
+    }
+    const t=!c[0]&&c.map(x=>/^(\d{1,2}):(\d{2})(?:\s*uhr)?$/i.exec(x)).find(Boolean);
+    if(t&&last&&!last.time){ last.time=`${t[1].padStart(2,"0")}:${t[2]}`; flush(); }
+  });
+  flush();
+  return out.join("\n");
+}
+function matchGameOrder(run,text,opts={}){
+  text=gameOrderFromSheet(text);
+  const tables=opts.tables||4, groupGames=run.plan.games.filter(g=>g.kind==="group");
+  const players=Object.values(run.groups).flat(), nm=normPersonName;
+  const byPid=new Map(groupGames.map(g=>{ const a=resolveSlot(run,g.a),b=resolveSlot(run,g.b); return [[pidOf(a),pidOf(b)].sort().join("|"),g]; }));
+  const findPlayer=side=>{ const t=nm(side); const hit=players.filter(p=>[p.lastname,`${p.firstname} ${p.lastname}`,`${p.lastname} ${p.firstname}`].some(x=>nm(x)===t));
+    return hit.length===1?{p:hit[0]}:{err:hit.length?`„${side.trim()}“ ist mehrdeutig (${hit.length} Spieler)`:`„${side.trim()}“ nicht gefunden`}; };
+  const rows=[], unmatched=[], used=new Set();
+  String(text||"").split(/\r?\n/).forEach(line=>{
+    if(!line.trim()) return;
+    const m=/^\s*(\d+)\.?\s+(?:(\d{1,2}[:.]\d{2})\s+)?(.+?)\s*(?:\s[-–—]\s|[–—])\s*(.+?)\s*$/.exec(line);
+    if(!m){ unmatched.push({line:line.trim(),reason:"Zeile nicht erkannt (erwartet: Partie [Zeit] Spieler – Spieler)"}); return; }
+    const A=findPlayer(m[3]),B=findPlayer(m[4]);
+    if(A.err||B.err){ unmatched.push({line:line.trim(),reason:[A.err,B.err].filter(Boolean).join("; ")}); return; }
+    const g=byPid.get([pidOf(A.p),pidOf(B.p)].sort().join("|"));
+    if(!g){ unmatched.push({line:line.trim(),reason:"keine Gruppenpartie dieser beiden Spieler"}); return; }
+    if(used.has(g.key)){ unmatched.push({line:line.trim(),reason:"Partie steht doppelt in der Liste"}); return; }
+    used.add(g.key); rows.push({key:g.key,no:+m[1],time:m[2]?m[2].replace(".",":"):null});
+  });
+  const timed=rows.length&&rows.every(r=>r.time), slots=[];
+  rows.forEach((r,i)=>{ r.pos=i; if(timed){ if(!slots.includes(r.time)) slots.push(r.time); r.round=slots.indexOf(r.time)+1; } else r.round=Math.floor(i/tables)+1; });
+  return { order:rows, unmatched, missing:groupGames.filter(g=>!used.has(g.key)).map(g=>g.key) };
+}
+// Liste auf den geparsten Plan anwenden: Gruppenspiele bekommen Runde/Partie-Nr./Position; nicht
+// gelistete folgen danach; KO-Runden zählen hinter der letzten Gruppenrunde weiter.
+function applyGameOrder(plan,order){
+  if(!order?.length) return plan;
+  const at=new Map(order.map(o=>[o.key,o])), groupGames=plan.games.filter(g=>g.kind==="group");
+  const oldMax=groupGames.reduce((m,g)=>Math.max(m,g.round||0),0), listMax=order.reduce((m,o)=>Math.max(m,o.round),0);
+  for(const g of groupGames){ const o=at.get(g.key); if(o){ g.round=o.round; g.listNo=o.no; g.listTime=o.time; g.listPos=o.pos; } else g.round=listMax+(g.round||0); }
+  const newMax=groupGames.reduce((m,g)=>Math.max(m,g.round||0),0), shift=newMax-oldMax;
+  if(shift>0) for(const g of plan.games) if(g.kind!=="group"&&Number.isInteger(g.round)) g.round+=shift;
+  return plan;
 }
 function memberStat(run,member){
   let m;
   if((m=/^g(\d+)\.rk(\d+)$/.exec(member))){ const n=+m[1]; if(!groupComplete(run,n)) return null; return runGroupStandings(run,n)[+m[2]-1]??null; }
-  const p=resolveSlot(run,member); return p?{player:p,points:0,gd:0}:null;
+  const p=resolveSlot(run,member); if(!p) return null;
+  // Spieler aus einem Spiel-Ref (z. B. Quali-Verlierer): mit seiner Gruppenbilanz vergleichen
+  const id=pidOf(p);
+  for(const [n,members] of Object.entries(run.groups)){ if(members.some(x=>pidOf(x)===id)){ const st=runGroupStandings(run,+n).find(s=>pidOf(s.player)===id); if(st) return st; } }
+  return {player:p,points:0,gd:0};
+}
+function needsMet(run,g){
+  if(!g.needs) return true;
+  return g.needs.every(k=> k==="groups" ? run.plan.games.every(x=>x.kind!=="group"||run.results[x.key]) : !!run.results[k]);
 }
 function runReadyGames(run){
-  return run.plan.games.filter(g=>!run.results[g.key] && (!g.needs||g.needs.every(k=>run.results[k]))).map(g=>{ const a=resolveSlot(run,g.a),b=resolveSlot(run,g.b); return (a&&b)?{...g,playerA:a,playerB:b}:null; }).filter(Boolean);
+  return run.plan.games.filter(g=>!run.results[g.key] && needsMet(run,g)).map(g=>{ const a=resolveSlot(run,g.a),b=resolveSlot(run,g.b); return (a&&b)?{...g,playerA:a,playerB:b}:null; }).filter(Boolean);
 }
 function recordResult(run,key,res,winnerOverride=null){
   const g=run.plan.games.find(x=>x.key===key); if(!g) throw new Error("Unbekanntes Spiel: "+key);
@@ -1125,8 +1339,156 @@ function recordResult(run,key,res,winnerOverride=null){
   const d=decideGame(res,run.ballsGoal,run.ballsGoal); const winner=winnerOverride||d.winner;
   run.results[key]={a,b,res,winner,pointsA:d.pointsA,pointsB:d.pointsB}; return run.results[key];
 }
-function finalRanking(run){ return run.plan.rk.map((ref,i)=>({place:i+1,ref,player:resolveSlot(run,ref)})); }
+function finalRanking(run){ const rkp=run.plan.rkp; return run.plan.rk.map((ref,i)=>({place:(rkp&&rkp[i])||i+1,ref,player:resolveSlot(run,ref)})); }
 function runFinished(run){ return run.plan.games.every(g=>run.results[g.key]); }
+// ===== DBU Grand Prix Biathlon (Teilungsliste 4 Billards, 10–32 Starter) =====
+// Erzeugt executor_params im Plan-Format, sobald die Starterzahl feststeht.
+// Quelle: DBU-Ausschreibung 23. GP Biathlon, spezieller Teil, Seite 3. Entscheidungen
+// des Betreibers (06.10.2026), wo die Liste schweigt: Quali nur in 3er-Gruppen (2. vs. 3.
+// derselben Gruppe), Schlange nach Setzliste mit den großen Gruppen vorn, KO über Kreuz,
+// kein Spiel um Platz 3, 31 Starter = 7×4 + 1×3 (45 Spiele, die Liste nennt 48).
+// Variante "TB/AU/GZ" = Teildistanz Dreiband / Aufnahmen Dreiband / Gesamtziel.
+const GP_KO_TABLE="t-rand-1-4";
+function roundRobinRounds(n){
+  const ids=Array.from({length:n},(_,i)=>i+1); if(n%2) ids.push(0);
+  const m=ids.length, rounds=[];
+  for(let r=0;r<m-1;r++){
+    const prs=[];
+    for(let i=0;i<m/2;i++){ const a=ids[i], b=ids[m-1-i]; if(a&&b) prs.push([Math.min(a,b),Math.max(a,b)]); }
+    rounds.push(prs);
+    ids.splice(1,0,ids.pop()); // Kreis-Methode: Position 1 fest, Rest rotiert
+  }
+  return rounds;
+}
+function biathlonGpPlan(n){
+  if(!Number.isInteger(n)||n<10||n>32) throw new Error(`Biathlon-GP: Teilungsliste gilt für 10–32 Starter, nicht ${n}`);
+  let ng, groupVar;
+  if(n>=24){ ng=8; groupVar = n>=30?"10/15/120":n>=26?"10/20/120":"15/20/180"; }
+  else if(n>=16){ ng=4; groupVar = n>=21?"10/15/120":n>=18?"10/20/120":"15/20/180"; }
+  else { ng=2; groupVar = n>=14?"10/15/120":n>=12?"10/20/120":"15/30/180"; }
+  const sizes=gpGroupSizes(n,ng); // folgt dem Treppensystem
+  // warmup: Einspielzeit 3 Minuten je Sportler vor jeder Begegnung (Ausschreibung GP Kegel § 5.1 Abs. 4)
+  const p={dist:"snake",rank:"dbu-gp",warmup:3}; let r=0, gk=0;
+  sizes.forEach((pl,i)=>{
+    const sq={}; roundRobinRounds(pl).forEach((prs,ri)=>{ const t={}; prs.forEach(([a,b],j)=>{ t["s"+(j+1)]=`${a}-${b}`; }); sq["r"+(ri+1)]=t; });
+    p["g"+(i+1)]={pl,rs:"eae",sq}; r=Math.max(r,Object.keys(sq).length); gk+=pl*(pl-1)/2;
+  });
+  const game=(key,round,a,b,needs)=>{ p[key]={["r"+round]:{[GP_KO_TABLE]:[a,b]}}; if(needs) p[key].needs=needs; gk++; };
+  // KO: alle Qualifizierten werden gesetzt (koseed → ks.rk1…), Bester gegen Schlechtesten in
+  // fester Baumfolge: VF1 1–8, VF2 5–4, VF3 3–6, VF4 7–2 (DBU GP Kegel § 2.3 Abs. 4–5); das
+  // Achtelfinale analog 1–16, 8–9, 5–12, 4–13, 3–14, 6–11, 7–10, 2–15 (Entscheidung Betreiber).
+  const koseed=[];
+  if(ng===8){
+    // Block A: 4er-Gruppe → 1. + 2. direkt; 3er-Gruppe → 1. direkt, 2. vs. 3. in der Quali
+    r++; const qKeys=[];
+    sizes.forEach((pl,i)=>{ const g=i+1; koseed.push({ref:`g${g}.rk1`,place:1});
+      if(pl===3){ const k="quali"+g; game(k,r,`g${g}.rk2`,`g${g}.rk3`); qKeys.push(k); koseed.push({ref:k+".rk1",place:2}); }
+      else koseed.push({ref:`g${g}.rk2`,place:2}); });
+    r++; [[1,16],[8,9],[5,12],[4,13],[3,14],[6,11],[7,10],[2,15]].forEach(([x,y],i)=>game("8f"+(i+1),r,`ks.rk${x}`,`ks.rk${y}`,["groups",...qKeys]));
+    r++; for(let i=1;i<=4;i++) game("qf"+i,r,`8f${2*i-1}.rk1`,`8f${2*i}.rk1`);
+  } else {
+    // Block B: Erste + Zweite · Block C: 1.–4. beider Gruppen
+    const q=ng===4?2:4;
+    for(let pl=1;pl<=q;pl++) for(let g=1;g<=ng;g++) koseed.push({ref:`g${g}.rk${pl}`,place:pl});
+    r++; [[1,8],[5,4],[3,6],[7,2]].forEach(([x,y],i)=>game("qf"+(i+1),r,`ks.rk${x}`,`ks.rk${y}`,["groups"]));
+  }
+  p.koseed=koseed;
+  r++; game("hf1",r,"qf1.rk1","qf2.rk1"); game("hf2",r,"qf3.rk1","qf4.rk1");
+  r++; game("fin",r,"hf1.rk1","hf2.rk1");
+  // Endstand: KO-Verlierer teilen sich den Platz; wer nicht ins KO kam, wird je
+  // Gruppenplatz-Stufe gruppenübergreifend nach Punkten/GD eingereiht.
+  // Endstand: HF-Verlierer gemeinsam Dritte; VF-Verlierer 5–8 und AF-Verlierer 9–16 nach dem GD
+  // ihres Spiels (§ 2.3 Abs. 6); wer nicht ins KO kam, je Gruppenplatz-Stufe gruppenübergreifend.
+  const RK=["fin.rk1","fin.rk2","hf1.rk2","hf2.rk2"], RKP=[1,2,3,3];
+  const losers=(prefix,cnt,first)=>{ const set=`(${Array.from({length:cnt},(_,i)=>`${prefix}${i+1}.rk2`).join(" + ")})`; for(let i=1;i<=cnt;i++){ RK.push(`${set}.gk${i}`); RKP.push(first+i-1); } };
+  losers("qf",4,5);
+  if(ng===8) losers("8f",8,9);
+  const tiers=[];
+  if(ng===8){
+    tiers.push(sizes.map((pl,i)=>pl===3?`quali${i+1}.rk2`:`g${i+1}.rk3`));
+    tiers.push(sizes.map((pl,i)=>pl>=4?`g${i+1}.rk4`:null).filter(Boolean));
+  } else {
+    const q=ng===4?2:4;
+    for(let rk=q+1;rk<=Math.max(...sizes);rk++) tiers.push(sizes.map((pl,i)=>pl>=rk?`g${i+1}.rk${rk}`:null).filter(Boolean));
+  }
+  let place=RK.length+1;
+  for(const t of tiers){ if(!t.length) continue; const set=`(${t.join(" + ")})`; t.forEach((_,j)=>{ RK.push(`${set}.rk${j+1}`); RKP.push(place++); }); }
+  p.RK=RK; p.RKP=RKP; p.GK=gk;
+  p.biathlon={ g:groupVar, quali:"10/15/120", "8f":"10/20/120", qf:"15/30/180", hf:"15/30/180", fin:"15/30/180" };
+  return p;
+}
+// Biathlon-Variante eines Spiels nach Phase (Gruppe / Quali / Achtel- / Viertel-, Halbfinale, Finale)
+function biathlonVariant(plan,g){
+  const v=plan&&plan.biathlon; if(!v||!g) return null;
+  const fam=g.kind==="group"?"g":(/^(quali|8f|qf|hf|fin)/.exec(g.key)||[])[1];
+  const s=fam&&v[fam]; if(!s) return null;
+  const [b3,i3,goal]=String(s).split("/").map(Number);
+  return { label:String(s), balls_goal_3b:b3, innings_goal_3b:i3, balls_goal:goal };
+}
+// Meldeliste aus carambus.seeding/v1: teams[].players[] in Setzlisten-Reihenfolge
+// (seeding_position bzw. position, sonst wie geliefert) → Teilnehmer mit seed 1..n.
+function seedingPlayers(doc){
+  const pos=t=>t.seeding_position??t.position??Infinity;
+  const teams=((doc&&doc.teams)||[]).map((t,i)=>({t,i})).sort((x,y)=>(pos(x.t)-pos(y.t))||(x.i-y.i));
+  // Verein: am Spieler (players[].club = Verein der Meldeliste, Carambus Plan 29-01), sonst am Team.
+  // club_id = Carambus-PK, bundesweit eindeutig — geht bei start_game als participants[].club_id mit
+  // (Logo am Scoreboard). Die club_cc_id ist nur je Region eindeutig, kein Schlüssel.
+  const out=[]; for(const {t} of teams) for(const p of (t.players||[])) { const c=p.club||t.club||null;
+    out.push({...p,club_shortname:p.club_shortname??(c?(c.shortname||c.name||""):""),club_cc_id:p.club_cc_id??c?.cc_id??null,club_id:c?.id??null,seed:out.length+1}); }
+  return out;
+}
+// Setzliste = Rangliste × Meldeliste: Gemeldete mit Rang nach Platzziffer (gleiche Ziffer →
+// Reihenfolge der Rangliste), ohne Rang danach in Meldereihenfolge. Die Rangliste ist Text aus
+// dem DBU-PDF ("<Platz> <Vorname> <Nachname> <Verein> …" je Zeile); sie hat keine DBU-Nummern,
+// verknüpft wird über den Namen.
+function normPersonName(s){
+  return String(s??"").toLowerCase().replace(/ä/g,"ae").replace(/ö/g,"oe").replace(/ü/g,"ue").replace(/ß/g,"ss")
+    .normalize("NFKD").replace(/[\u0300-\u036f]/g,"").replace(/[-.,]/g," ").replace(/\s+/g," ").trim();
+}
+function parseRanking(text){
+  const out=[];
+  String(text||"").split(/\r?\n/).forEach(line=>{ const m=/^\s*(\d+)\.?\s+(\S.*)$/.exec(line); if(m) out.push({rank:+m[1],rest:" "+normPersonName(m[2])+" ",raw:m[2].trim(),line:out.length}); });
+  return out;
+}
+function editDistance(a,b){
+  const d=Array.from({length:b.length+1},(_,j)=>j);
+  for(let i=1;i<=a.length;i++){ let prev=d[0]; d[0]=i; for(let j=1;j<=b.length;j++){ const t=d[j]; d[j]=Math.min(d[j]+1,d[j-1]+1,prev+(a[i-1]===b[j-1]?0:1)); prev=t; } }
+  return d[b.length];
+}
+// Die ersten n normalisierten Wörter einer Ranglistenzeile in Originalschreibweise (für den Bericht).
+function rawLead(raw,n){ const out=[]; let c=0; for(const w of raw.split(/\s+/)){ if(c>=n) break; out.push(w); c+=normPersonName(w).split(" ").filter(Boolean).length; } return out.join(" "); }
+function rankSeedList(players,rankingText){
+  const rows=parseRanking(rankingText), ranked=[], unranked=[], fuzzy=[];
+  const exact=players.map(p=>{ const key=" "+normPersonName(`${p.firstname||""} ${p.lastname||""}`)+" "; return key.trim()?rows.find(r=>r.rest.startsWith(key))||null:null; });
+  const taken=new Set(exact.filter(Boolean));
+  players.forEach((p,i)=>{
+    let hit=exact[i], variant=null;
+    if(!hit){
+      // Stufe 2 (Schreibvariante, z. B. Detlev/Detlef): Nachname exakt als ganze Wörter direkt nach
+      // den Vornamen, jedes Vornamen-Wort mit Editierdistanz ≤ 1 — nur bei genau EINER passenden,
+      // noch nicht exakt vergebenen Zeile.
+      const fn=normPersonName(p.firstname).split(" ").filter(Boolean), ln=normPersonName(p.lastname).split(" ").filter(Boolean);
+      const cands=(fn.length&&ln.length)?rows.filter(r=>{ if(taken.has(r)) return false; const w=r.rest.trim().split(" ");
+        return ln.every((t,k)=>w[fn.length+k]===t) && fn.every((t,k)=>w[k]!=null&&editDistance(w[k],t)<=1); }):[];
+      if(cands.length===1){ hit=cands[0]; variant=rawLead(hit.raw,fn.length+ln.length); fuzzy.push({player:p,rankName:variant,rank:hit.rank}); }
+    }
+    (hit?ranked:unranked).push({p,i,hit,variant});
+  });
+  ranked.sort((x,y)=>(x.hit.rank-y.hit.rank)||(x.hit.line-y.hit.line));
+  const list=[...ranked.map(x=>({...x.p,rank:x.hit.rank,rankVariant:x.variant})),...unranked.map(x=>({...x.p,rank:null,rankVariant:null}))].map((p,i)=>({...p,seed:i+1}));
+  return { players:list, ranked:ranked.length, unranked:unranked.map(x=>x.p), fuzzy };
+}
+// Treppensystem nach Setzliste (DBU GP Kegel § 2.3 Abs. 1): A→D, D→A, … — auch die angebrochene
+// letzte Reihe läuft in ihrer Richtung weiter. Die Gruppengrößen des Plans folgen daraus (gpGroupSizes).
+function snakeDistribute(players,sizes){
+  const ng=sizes.length, groups={}; for(let g=1;g<=ng;g++) groups[g]=[];
+  players.forEach((p,i)=>{ const row=Math.floor(i/ng), pos=i%ng; groups[(row%2?ng-pos:pos+1)].push(p); });
+  return groups;
+}
+function gpGroupSizes(n,ng){
+  const rows=Math.floor(n/ng), extra=n%ng;
+  return Array.from({length:ng},(_,i)=>rows+(extra&&(rows%2===0?i<extra:i>=ng-extra)?1:0));
+}
 /* <<< PLAN-ENGINE <<< */
 </script>
 
@@ -1135,7 +1497,7 @@ function runFinished(run){ return run.plan.games.every(g=>run.results[g.key]); }
 "use strict";
 const { getConnection, isBearerValid, regionShortname, CarambusError, mountConnectionWidget } = Carambus;
 const { fetchDisciplines, fetchClubs, fetchClubPlayers, fetchPlayerRankings, fetchTables,
-        createTournament, lockTable, startGame, acknowledgeResult, endTournament, cleanPlayerRef } = Carambus.api;
+        createTournament, lockTable, startGame, acknowledgeResult, runningGames, cancelGame, endTournament, cleanPlayerRef } = Carambus.api;
 const { loadInstanceState, saveInstanceState, getInstance, updateInstance } = Carambus.storage;
 const { escapeHtml, shuffle, tableNo, buildCsv, downloadText } = Carambus.util;
 
@@ -1174,7 +1536,9 @@ function defaultState() {
     // Wenn gesetzt, zeigt renderSetup die Attach-Card statt Formular-Setup; attachToTournament
     // holt seeding+round_results und baut state daraus auf.
     attachTournamentId: ((instance && instance.attach_tournament_id) || null),
-    carambusTournament: null, gameUI: {}, records: [], tableLot: {}
+    carambusTournament: null, gameUI: {}, records: [], tableLot: {},
+    // Letzter Turniertag "YYYY-MM-DD" → end_date beim Anlegen; null = Vorschlag aus defaultEndDate()
+    endDate: null
   };
 }
 
@@ -1190,13 +1554,21 @@ function syncMeta() {
 }
 
 // Run aus persistierten records rekonstruieren (deterministisch).
-function rebuildRun() {
+function rebuildRun(records = state?.records) {
   if (!state || !state.executorParams || !state.participants?.length) return null;
   const plan = parsePlan(state.executorParams);
-  const r = createRun(plan, state.participants.map((p, i) => ({ ...p, seed: i + 1, pid: pidOf({ ...p, seed: i + 1 }) })),
-                      { ballsGoal: state.format.balls_goal });
-  for (const rec of (state.records || [])) {
+  if (state.gameOrder?.length) applyGameOrder(plan, state.gameOrder); // Spielfolge nach Liste (DBU-Zeitplan)
+  const po = applyPairingOverrides(plan, state.pairingOverrides); // Paarungen späterer KO-Runden (Eingriff 2)
+  const r = createRun(po.plan, state.participants.map((p, i) => ({ ...p, seed: i + 1, pid: pidOf({ ...p, seed: i + 1 }) })),
+                      { ballsGoal: state.format.balls_goal, koOrder: state.koOrder ?? null });
+  for (const rec of (records || [])) {
     try { recordResult(r, rec.key, rec.res, rec.winner); } catch (e) { console.warn("replay", rec.key, e.message); }
+  }
+  // Paarungsänderungen, die zum Plan nicht (mehr) passen (z. B. nach „Server-Stand neu laden“), nicht still
+  // liegen lassen: aus dem Zustand nehmen und einmal melden — beim nächsten Aufbau sind sie weg.
+  if (po.dropped.length) {
+    po.dropped.forEach(k => delete state.pairingOverrides[k]); save();
+    alert("Paarungsänderung passt nicht mehr zum Plan und wurde verworfen: " + po.dropped.map(k => { const g = plan.games.find(x => x.key === k); return g ? gameLabelBase(g) : k; }).join(", "));
   }
   return r;
 }
@@ -1257,6 +1629,7 @@ document.querySelectorAll("nav.tabs button").forEach(btn => btn.addEventListener
   document.querySelectorAll("nav.tabs button").forEach(b => b.classList.remove("active")); btn.classList.add("active");
   document.querySelectorAll(".tab-content").forEach(c => c.style.display = "none");
   document.getElementById("tab-" + btn.dataset.tab).style.display = "";
+  if (btn.dataset.tab === "games") syncRunningSides(); // Seitenbelegung nach dem Ausstossen (Phase 30)
 }));
 function switchTab(t) { const b = document.querySelector(`nav.tabs button[data-tab="${t}"]`); if (b) b.click(); }
 
@@ -1285,7 +1658,14 @@ function renderSetup() {
         <button class="btn danger" id="btnReset">🔗✕ Verbindung lösen (App-lokal, Server bleibt)</button>
       </div>
       <div class="scheme-hint">„Tische neu binden" braucht man nach dem Einspielen einer Sicherung — die Bindung lebt auf dem Server und fehlt dann. Symptom: „Table not bound to this tournament" beim Starten.</div>` : `<div class="info">Plan <strong>${escapeHtml(state.planName || "")}</strong> erzeugt. Spiele im Tab „Spiele &amp; Gruppen".</div><button class="btn danger" id="btnReset">⟲ Verwerfen &amp; neu aufsetzen</button>`;
-    el.innerHTML = `<div class="card"><h2>Turnier läuft</h2>${attachInfo}</div>`;
+    const endDateCard = !attach && state.carambusTournament ? `<div class="card"><h2>Enddatum in Carambus</h2>${endDateFieldHtml()}
+      <div class="toolbar"><button class="btn secondary" id="btnSendEndDate" ${isLive() ? "" : "disabled"}>📅 An Carambus senden</button></div>
+      <div class="scheme-hint">Carambus kennt: ${state.carambusTournament.end_date ? escapeHtml(new Date(state.carambusTournament.end_date).toLocaleString("de-DE", { dateStyle: "short", timeStyle: "short" })) : "kein Enddatum"}.</div></div>` : "";
+    el.innerHTML = `<div class="card"><h2>Turnier läuft</h2>${attachInfo}</div>${endDateCard}${gameOrderCardHtml()}${renderSeedSnapshot()}`;
+    el.querySelector("#btnGameOrder")?.addEventListener("click", () => { state.gameOrderText = el.querySelector("#inGameOrder").value; applyGameOrderText(); });
+    el.querySelector("#btnGameOrderClear")?.addEventListener("click", () => { if (!confirm("Spielfolge entfernen? Die Runden folgen dann wieder dem Plan.")) return; state.gameOrder = null; state.gameOrderReport = null; save(); run = rebuildRun(); renderAll(); });
+    el.querySelector("#inEndDate")?.addEventListener("change", e => { state.endDate = e.target.value || null; save(); });
+    el.querySelector("#btnSendEndDate")?.addEventListener("click", sendEndDate);
     el.querySelector("#btnReset").addEventListener("click", resetTournament);
     el.querySelector("#btnRebind")?.addEventListener("click", rebindTables);
     el.querySelector("#btnAttachRefresh")?.addEventListener("click", () => {
@@ -1335,9 +1715,10 @@ function renderSetup() {
       <div class="toolbar">
         ${live ? `<button class="btn" id="btnLoadDisc">📥 Pläne aus Carambus laden</button>` : ``}
         <button class="btn secondary" id="btnDemo">🎲 Demo-Pläne (T04/T06, offline)</button>
+        <button class="btn ${state.gp ? "" : "secondary"}" id="btnGp">🎯 DBU Grand Prix Biathlon</button>
       </div>
-      ${doc ? renderPlanPickers(doc) : `<p class="muted">Pläne laden (live) oder Demo-Pläne nutzen.</p>`}
-      ${state.executorParams ? `<div class="info">Plan <strong>${escapeHtml(state.planName)}</strong>: ${state.planMeta.players} Spieler · ${state.planMeta.ngroups || 1} Gruppe(n) · Distanz ${state.format.balls_goal} in ${state.format.innings_goal} Aufnahmen${state.playerClass ? " · Klasse " + escapeHtml(String(state.playerClass)) : ""}.</div>` : ``}
+      ${state.gp ? renderGpInfo() : doc ? renderPlanPickers(doc) : `<p class="muted">Pläne laden (live) oder Demo-Pläne nutzen.</p>`}
+      ${state.executorParams && !state.gp ? `<div class="info">Plan <strong>${escapeHtml(state.planName)}</strong>: ${state.planMeta.players} Spieler · ${state.planMeta.ngroups || 1} Gruppe(n) · Distanz ${state.format.balls_goal} in ${state.format.innings_goal} Aufnahmen${state.playerClass ? " · Klasse " + escapeHtml(String(state.playerClass)) : ""}.</div>` : ``}
       ${state.executorParams && state.planDefaultsMissing ? `<div class="alert" style="margin-top:8px;">
         ⚠ Für <strong>${escapeHtml(state.discipline || "?")}${state.playerClass != null ? " · Klasse " + escapeHtml(String(state.playerClass)) : ""}</strong> hat Carambus für <strong>${escapeHtml(state.planName)}</strong> keine Default-Werte (Lücke in <code>discipline_tournament_plans</code>). Distanz/Aufnahmen bitte manuell setzen:
         <div style="display:flex;gap:14px;align-items:flex-end;margin-top:8px;flex-wrap:wrap;">
@@ -1352,9 +1733,12 @@ function renderSetup() {
       <div class="toolbar">
         ${live ? `<button class="btn secondary" id="btnLoadClubs">📥 Clubs laden</button>` : ``}
         ${need ? `<button class="btn secondary" id="btnDemoP">🎲 Demo-Teilnehmer (${need})</button>` : ``}
+        ${state.gp ? `<button class="btn secondary" id="btnDemoGp">🎲 Demo-Teilnehmer …</button>` : ``}
+        ${state.gp && live ? `<input type="text" id="inGpTid" placeholder="Carambus-Turnier-Nr." value="${escapeHtml(String(state.gpSeedingTid ?? ""))}" style="max-width:170px;"><button class="btn" id="btnGpSeeding">📥 Meldeliste übernehmen</button>` : ``}
         ${nSel ? `<button class="btn secondary" id="btnClearP">Leeren</button>` : ``}
         ${live && nSel >= 2 ? `<button class="btn secondary" id="btnRank">📊 Nach Ranking sortieren</button>` : ``}
       </div>
+      ${state.gp ? renderGpRanking() : ``}
       <div id="playerPickerBox">${renderPlayerPicker()}</div>
       <div id="seedBox">${renderSeedList()}</div>
     </div>
@@ -1371,29 +1755,105 @@ function renderSetup() {
 
     <div class="card">
       <h2>4 · Start</h2><div id="startHints"></div>
+      ${endDateFieldHtml()}
       <button class="btn" id="btnStart">🏁 Turnier erzeugen</button>
     </div>`;
 
   el.querySelector("#btnLoadDisc")?.addEventListener("click", loadDisciplines);
-  el.querySelector("#btnDemo")?.addEventListener("click", () => { state.disciplinesDoc = DEMO_DOC; state.demo = true; state.discipline = DEMO_DOC.disciplines[0].name; save(); renderSetup(); });
+  el.querySelector("#btnDemo")?.addEventListener("click", () => { state.gp = false; state.disciplinesDoc = DEMO_DOC; state.demo = true; state.discipline = DEMO_DOC.disciplines[0].name; save(); renderSetup(); });
+  el.querySelector("#btnGp")?.addEventListener("click", selectGp);
   el.querySelector("#inDiscSel")?.addEventListener("change", e => { state.discipline = e.target.value; state.planName = null; state.executorParams = null; state.playerClass = null; save(); renderSetup(); });
-  el.querySelector("#inPlanSel")?.addEventListener("change", e => { selectPlan(e.target.value); });
+  el.querySelector("#inPlanSel")?.addEventListener("change", e => { state.gp = false; selectPlan(e.target.value); });
   el.querySelector("#inClassSel")?.addEventListener("change", e => { state.playerClass = e.target.value || null; if (state.planName) selectPlan(state.planName); else { save(); renderSetup(); } });
   // Manuelle Distanz/Aufnahmen, wenn Carambus-Defaults fehlen (planDefaultsMissing-Alert).
   el.querySelector("#inFormatBalls")?.addEventListener("change", e => { state.format.balls_goal = parseInt(e.target.value, 10) || 0; save(); renderSetup(); });
   el.querySelector("#inFormatInnings")?.addEventListener("change", e => { state.format.innings_goal = parseInt(e.target.value, 10) || 0; save(); renderSetup(); });
   el.querySelector("#btnLoadClubs")?.addEventListener("click", loadClubs);
   el.querySelector("#btnDemoP")?.addEventListener("click", () => addDemoParticipants(need));
+  el.querySelector("#btnGpSeeding")?.addEventListener("click", () => importGpSeeding(el.querySelector("#inGpTid").value));
+  el.querySelector("#btnGpRank")?.addEventListener("click", () => { state.gpRankingText = el.querySelector("#inGpRanking").value; applyGpRanking(); });
+  el.querySelector("#btnDemoGp")?.addEventListener("click", () => { const n = parseInt(prompt("Wie viele Demo-Starter (10–32)?", "28"), 10); if (n >= 10 && n <= 32) addDemoParticipants(n); });
   el.querySelector("#btnClearP")?.addEventListener("click", () => { state.participants = []; save(); renderSetup(); });
   el.querySelector("#btnRank")?.addEventListener("click", rankParticipants);
   el.querySelector("#inLoc")?.addEventListener("change", e => { state.locationInput = e.target.value.trim(); save(); });
   el.querySelector("#btnLoadTables")?.addEventListener("click", loadTables);
   el.querySelector("#btnAddTable")?.addEventListener("click", addManualTable);
+  el.querySelector("#inEndDate")?.addEventListener("change", e => { state.endDate = e.target.value || null; save(); });
   el.querySelector("#btnStart").addEventListener("click", startTournament);
   bindPlayerPicker(el); bindTableCheckboxes(el);
   renderStartHints();
 }
 
+// DBU Grand Prix Biathlon: Der Plan entsteht erst beim Start aus der Starterzahl
+// (Teilungsliste 4 Billards, 10–32 Starter) — Meldeschluss liegt kurz vor dem Turnier.
+function selectGp() {
+  state.gp = true; state.discipline = "Biathlon"; state.planName = "Biathlon-GP";
+  state.executorParams = null; state.planMeta = null; state.playerClass = null; state.planDefaultsMissing = false;
+  save(); renderSetup();
+}
+// Meldeliste eines Carambus-Turniers (z. B. DBU-Turnier, global) als Setzliste übernehmen.
+// Ersetzt die bisherige Liste — erneut nach dem Meldeschluss aufrufen. Kein Attach: gespielt
+// wird danach als eigenes App-Turnier.
+async function importGpSeeding(raw) {
+  const tid = parseInt(String(raw || "").trim(), 10);
+  if (!Number.isFinite(tid) || tid <= 0) { alert("Carambus-Turnier-Nr. eingeben (aus der URL /tournaments/<Nr.>)."); return; }
+  let doc;
+  try { doc = await Carambus.api.fetchSeeding({ tournamentId: tid, region: regionShortname() }); }
+  catch (e) { alert("Meldeliste laden: " + errMsg(e)); return; }
+  const players = seedingPlayers(doc);
+  if (!players.length) { alert(`Turnier ${tid} hat noch keine Meldungen.`); return; }
+  if (state.participants.length && !confirm(`Die ${state.participants.length} erfassten Teilnehmer durch die Meldeliste (${players.length}) ersetzen?`)) return;
+  state.participants = players; state.gpSeedingTid = tid; state.gpMeldeliste = players; state.gpRankReport = null;
+  if (state.gpRankingText) applyGpRanking(); else { save(); renderSetup(); }
+}
+// Setzliste = Rangliste × Meldeliste (rankSeedList). Ausgangspunkt ist immer die Meldeliste in
+// Eingangsreihenfolge, damit erneutes Anwenden keine Handkorrektur „verdoppelt".
+function applyGpRanking() {
+  // Meldereihenfolge, abgeglichen mit den aktuellen Teilnehmern: von Hand Entfernte fallen
+  // raus, von Hand Hinzugefügte kommen in ihrer jetzigen Reihenfolge ans Ende.
+  const keyOf = p => p.cc_id != null ? "cc" + p.cc_id : p.dbu_nr != null ? "dbu" + p.dbu_nr : "nm" + normPersonName(fullName(p));
+  const now = new Set(state.participants.map(keyOf)), known = new Set((state.gpMeldeliste || []).map(keyOf));
+  const base = [...(state.gpMeldeliste || []).filter(p => now.has(keyOf(p))), ...state.participants.filter(p => !known.has(keyOf(p)))];
+  if (!base.length) { alert("Erst die Meldeliste übernehmen oder Teilnehmer erfassen."); return; }
+  if (!parseRanking(state.gpRankingText).length) { alert("Keine Ranglisten-Zeilen erkannt (erwartet: „Platz Vorname Nachname …“ je Zeile)."); return; }
+  state.gpMeldeliste = base.map(p => ({ ...p }));
+  const r = rankSeedList(base, state.gpRankingText);
+  state.participants = r.players;
+  state.gpRankReport = { ranked: r.ranked, total: r.players.length, unranked: r.unranked.map(fullName),
+                         fuzzy: r.fuzzy.map(f => ({ melde: fullName(f.player), rankName: f.rankName, rank: f.rank })) };
+  save(); renderSetup();
+}
+function renderGpRanking() {
+  const rep = state.gpRankReport;
+  const fz = rep?.fuzzy || [];
+  const report = rep ? `<div class="info" style="margin-top:6px;">${rep.ranked} von ${rep.total} über die Rangliste gesetzt.${rep.unranked.length ? ` Ohne Rang, in Meldereihenfolge am Ende: ${rep.unranked.map(escapeHtml).join(", ")}. Steht jemand doch in der Rangliste (Schreibweise?), per ▲▼ verschieben.` : ""}</div>` +
+    (fz.length ? `<div class="alert" style="margin-top:6px;">Abweichende Schreibweise übernommen — bitte prüfen:<br>${fz.map(f => `${escapeHtml(f.melde)} ↔ ${escapeHtml(f.rankName)} (Platz ${f.rank})`).join("<br>")}</div>` : ``) : ``;
+  return `<details style="margin:8px 0;"${state.gpRankingText ? "" : " open"}><summary>Setzliste aus der Deutschen Rangliste Biathlon${state.gpRankingText ? " (eingefügt)" : ""}</summary>
+    <p class="muted" style="margin:6px 0;">Text der Rangliste aus dem DBU-PDF hier einfügen (eine Zeile je Platz: „1 Vorname Nachname Verein …“). Gemeldete mit Rang kommen nach Platz nach vorn, alle ohne Rang dahinter in der Reihenfolge der Meldeliste.</p>
+    <textarea id="inGpRanking" rows="5" style="width:100%;font-family:monospace;font-size:12px;">${escapeHtml(state.gpRankingText || "")}</textarea>
+    <div class="toolbar"><button class="btn" id="btnGpRank">↕ Setzliste aus Rangliste bilden</button></div></details>${report}`;
+}
+function renderGpInfo() {
+  const n = state.participants.length;
+  let preview = `<p class="muted">Teilnehmer erfassen — der Modus ergibt sich aus der Starterzahl (10–32).</p>`;
+  if (n >= 10 && n <= 32) {
+    const plan = parsePlan(biathlonGpPlan(n));
+    const sizes = plan.groups.map(g => g.pl);
+    const count = {}; sizes.forEach(x => count[x] = (count[x] || 0) + 1);
+    const groupsTxt = Object.keys(count).sort((a, b) => b - a).map(k => `${count[k]}×${k}er`).join(" + ");
+    const nQuali = plan.games.filter(g => g.key.startsWith("quali")).length;
+    const v = plan.biathlon;
+    const ko = sizes.length === 8 ? `Achtelfinale ${v["8f"]}, Viertelfinale bis Finale ${v.qf}` : `Viertelfinale bis Finale ${v.qf}`;
+    const who = sizes.length === 8 ? "Gruppenerste und -zweite; in 3er-Gruppen spielt der Zweite gegen den Dritten um den Platz" : sizes.length === 4 ? "Gruppenerste und -zweite" : "Gruppenerste bis -vierte";
+    // § 2.3 Abs. 2: nicht mehr als zwei Spieler eines Vereins in einer Gruppe — Tausch per ▲▼
+    const trial = createRun(plan, state.participants.map((p, i) => ({ ...p, seed: i + 1, pid: "w" + i })));
+    const clash = [];
+    for (const [gn, ps] of Object.entries(trial.groups)) { const cnt = {}; ps.forEach(p => { const c = p.club_shortname; if (c) cnt[c] = (cnt[c] || 0) + 1; }); for (const [c, k] of Object.entries(cnt)) if (k > 2) clash.push(`Gruppe ${gn}: ${k}× ${c}`); }
+    const clashTxt = clash.length ? `<div class="alert" style="margin-top:6px;">Mehr als zwei Spieler eines Vereins in einer Gruppe (Ausschreibung § 2.3 Abs. 2): ${clash.map(escapeHtml).join(" · ")}. Ranglistenpositionen können per ▲▼ getauscht werden.</div>` : "";
+    preview = clashTxt + `<div class="info"><strong>${n} Starter:</strong> ${sizes.length} Gruppen (${groupsTxt}) · ${plan.games.filter(g => g.kind === "group").length} Gruppenspiele ${v.g}${nQuali ? ` · ${nQuali} Quali-Spiel${nQuali > 1 ? "e" : ""} ${v.quali}` : ""}<br>Weiter: ${who} · ${ko} · KO gesetzt Bester gegen Schlechtesten (Gruppenplatz, Punkte je Partie, GD) · kein Spiel um Platz 3.</div>`;
+  } else if (n) preview = `<div class="alert">Die Teilungsliste gilt für 10–32 Starter (aktuell ${n}).</div>`;
+  return `<p>Modus nach <strong>DBU-Teilungsliste 4 Billards</strong> (Ausschreibung 23. GP Biathlon). Gruppen im Treppensystem nach der Setzliste, Wertung nach der Ausschreibung Grands Prix Kegel (GD = eigene ÷ gegnerische Punkte). Ziele je Phase als Teildistanz Dreiband / Aufnahmen / Gesamtziel.</p>${preview}`;
+}
 function renderPlanPickers(doc) {
   const discOpts = doc.disciplines.map(d => `<option value="${escapeHtml(d.name)}"${d.name === state.discipline ? " selected" : ""}>${escapeHtml(d.name)}</option>`).join("");
   const disc = doc.disciplines.find(d => d.name === state.discipline);
@@ -1561,14 +2021,17 @@ function renderTableSelect() {
 function bindTableCheckboxes(el) {
   el.querySelectorAll(".tbl-cb").forEach(cb => cb.addEventListener("change", e => {
     const name = e.target.dataset.name;
-    if (e.target.checked) { if (!state.tables.includes(name)) state.tables.push(name); } else state.tables = state.tables.filter(n => n !== name);
+    if (e.target.checked) { if (!state.tables.includes(name)) state.tables.push(name); state.releasedTables = (state.releasedTables ?? []).filter(n => n !== name); } else state.tables = state.tables.filter(n => n !== name);
     save(); renderStartHints();
   }));
 }
 function renderStartHints() {
   const hints = []; const need = state.planMeta?.players ?? null;
-  if (!state.executorParams) hints.push("Turnierplan wählen.");
-  if (need && state.participants.length !== need) hints.push(`Genau ${need} Teilnehmer nötig (aktuell ${state.participants.length}).`);
+  if (state.gp) { const n = state.participants.length; if (n < 10 || n > 32) hints.push(`Grand Prix: 10–32 Teilnehmer nötig (aktuell ${n}).`); }
+  else {
+    if (!state.executorParams) hints.push("Turnierplan wählen.");
+    if (need && state.participants.length !== need) hints.push(`Genau ${need} Teilnehmer nötig (aktuell ${state.participants.length}).`);
+  }
   if (!state.tables.length) hints.push("Mindestens einen Tisch wählen.");
   if (isLive() && (!state.location || (state.location.id == null && state.location.cc_id == null))) hints.push("Live: Location/Tische aus Carambus laden.");
   const box = document.getElementById("startHints"), btn = document.getElementById("btnStart");
@@ -1596,27 +2059,102 @@ function addManualTable() { const name = prompt("Tisch-Name (z. B. Tisch 1):"); 
 function addDemoParticipants(n) {
   const F = ["Hans","Klaus","Peter","Michael","Thomas","Andreas","Stefan","Jürgen","Wolfgang","Manfred","Heinz","Karl","Werner","Dieter","Bernd","Günter"];
   const L = ["Müller","Schmidt","Schneider","Fischer","Weber","Meyer","Wagner","Becker","Schulz","Hoffmann","Schäfer","Koch","Bauer","Richter","Klein","Wolf"];
-  const fs = shuffle(F).slice(0, n), ls = shuffle(L).slice(0, n);
+  // mehr als 16 (Grand Prix bis 32): Nachnamen in einer zweiten Runde mit Ziffer
+  const sf = shuffle(F), sl = shuffle(L);
+  const fs = Array.from({ length: n }, (_, i) => sf[i % sf.length]), ls = Array.from({ length: n }, (_, i) => sl[i % sl.length] + (i >= sl.length ? " " + (Math.floor(i / sl.length) + 1) : ""));
   state.participants = fs.map((f, i) => ({ firstname: f, lastname: ls[i], cc_id: null, dbu_nr: null, club_shortname: "Demo", seed: i + 1, rank: i + 1 }));
   save(); renderSetup();
 }
 
+// Mehrtägige Turniere: Ohne end_date in der Zukunft gibt der Mitternachtslauf von Carambus die
+// Tische frei und schließt den Monitor (GP 17./18.10.2026). Vorschlag: GP = zwei Tage, sonst heute.
+function localDate(d) { return `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, "0")}-${String(d.getDate()).padStart(2, "0")}`; }
+function defaultEndDate() { const d = new Date(); if (state.gp) d.setDate(d.getDate() + 1); return localDate(d); }
+function endDateValue() { return state.endDate || defaultEndDate(); }
+function endDateFieldHtml() {
+  return `<div style="margin:6px 0;"><label class="muted">Letzter Turniertag</label><input type="date" id="inEndDate" value="${endDateValue()}" style="max-width:170px;"></div>
+    <div class="scheme-hint">Bis zum Ende dieses Tages gibt Carambus die Tische nachts nicht frei.</div>`;
+}
+function createTournamentArgs(loc) {
+  return { externalId: tournamentExternalId(), title: `${state.planName} ${state.discipline}`, location: loc, discipline: state.discipline, endDate: endDateValue() };
+}
+// Spielfolge der Gruppenphase nach einer vorgegebenen Liste (DBU-Zeitplan): Text einfügen wie bei der
+// Rangliste. Ohne Liste bleibt die Planreihenfolge. Zuordnung über die Spieler; Rest wird gemeldet.
+function gameOrderCardHtml() {
+  if (!run || !run.plan.games.some(g => g.kind === "group")) return "";
+  const rep = state.gameOrderReport;
+  const repHtml = !rep ? "" : `<div class="${rep.unmatched.length || rep.missing.length ? "alert" : "info"}" style="margin-top:8px;">${rep.count} Partien übernommen, ${rep.rounds} Runden.${rep.unmatched.length ? `<br><strong>Nicht zugeordnet (${rep.unmatched.length}):</strong><br>${rep.unmatched.map(u => `${escapeHtml(u.line)} — ${escapeHtml(u.reason)}`).join("<br>")}` : ""}${rep.missing.length ? `<br><strong>Nicht in der Liste (${rep.missing.length}), folgen danach:</strong> ${rep.missing.map(escapeHtml).join(" · ")}` : ""}</div>`;
+  return `<div class="card"><h2>Spielfolge (DBU-Zeitplan)</h2>
+    <p class="muted" style="margin:0 0 6px;">Am einfachsten aus der Excel-Datei des Ausrichters: Blatt „Zeitplan“ ganz markieren, kopieren, hier einfügen. Oder je Zeile: Partie-Nr., Uhrzeit (optional), Begegnung — z. B. „5 09:00 Muster – Beispiel“. Nachname genügt, bei gleichem Nachnamen Vor- und Nachname. Die Uhrzeit wird zur Runde; ohne Uhrzeiten Blöcke so groß wie die Tischzahl. Die nächsten fälligen Spiele stehen oben.</p>
+    <textarea id="inGameOrder" rows="8" style="width:100%;">${escapeHtml(state.gameOrderText || "")}</textarea>
+    <div class="toolbar"><button class="btn" id="btnGameOrder">↕ Spielfolge übernehmen</button>${state.gameOrder ? `<button class="btn secondary" id="btnGameOrderClear">✕ Spielfolge entfernen</button>` : ""}</div>${repHtml}</div>`;
+}
+function applyGameOrderText() {
+  const r = matchGameOrder(run, state.gameOrderText, { tables: state.tables.length || 4 });
+  if (!r.order.length) { alert("Keine Partie zugeordnet." + (r.unmatched[0] ? `\n\nErste Zeile: ${r.unmatched[0].line} — ${r.unmatched[0].reason}` : "")); return; }
+  const label = k => gameLabelBase(run.plan.games.find(g => g.key === k)) + ": " + (() => { const g = run.plan.games.find(x => x.key === k); return `${fullName(resolveSlot(run, g.a))} – ${fullName(resolveSlot(run, g.b))}`; })();
+  state.gameOrder = r.order;
+  state.gameOrderReport = { count: r.order.length, rounds: Math.max(...r.order.map(o => o.round)), unmatched: r.unmatched, missing: r.missing.map(label) };
+  save(); run = rebuildRun(); renderAll();
+}
+// Für ein schon angelegtes Turnier: derselbe (idempotente) Aufruf mit end_date.
+async function sendEndDate() {
+  const loc = state.location; if (!loc || (loc.id == null && loc.cc_id == null)) { alert("Keine Location im Turnierzustand."); return; }
+  try {
+    state.endDate = endDateValue();
+    const t = await createTournament(createTournamentArgs(loc));
+    state.carambusTournament = { ...state.carambusTournament, end_date: t.end_date ?? null };
+    save(); renderSetup();
+    if (!t.end_date) alert("Carambus hat kein Enddatum zurückgemeldet — der Server kennt end_date vermutlich noch nicht.");
+  } catch (e) { alert("Enddatum senden: " + errMsg(e)); }
+}
+
 async function startTournament() {
+  if (state.gp) {
+    const n = state.participants.length;
+    if (n < 10 || n > 32) { alert("Grand Prix: 10–32 Teilnehmer nötig."); return; }
+    const params = biathlonGpPlan(n);
+    state.executorParams = JSON.stringify(params); state.planName = `Biathlon-GP ${n}`;
+    state.planMeta = { players: n, ngroups: Object.keys(params).filter(isGroupKey).length, tables: 4 };
+  }
   const need = state.planMeta?.players;
   if (!state.executorParams || state.participants.length !== need) { alert(`Genau ${need} Teilnehmer + Plan nötig.`); return; }
   if (!state.tables.length) { alert("Mindestens einen Tisch."); return; }
   if (isLive()) {
     try {
       const loc = state.location; if (!loc || (loc.id == null && loc.cc_id == null)) { alert("Live: Location laden."); return; }
-      const t = await createTournament({ externalId: tournamentExternalId(), title: `${state.planName} ${state.discipline}`, location: loc, discipline: state.discipline });
-      state.carambusTournament = { id: t.id ?? null, external_id: t.external_id || tournamentExternalId() };
+      state.endDate = endDateValue();
+      const t = await createTournament(createTournamentArgs(loc));
+      state.carambusTournament = { id: t.id ?? null, external_id: t.external_id || tournamentExternalId(), end_date: t.end_date ?? null };
       const fails = [];
       for (const name of state.tables) { try { await lockTable({ ...tournamentApiRef(), tableName: name, tableId: tableIdOf(name) }); } catch (e) { fails.push(`${name}: ${errMsg(e)}`); } }
       if (fails.length && !confirm("Tische teils nicht gebunden:\n" + fails.join("\n") + "\n\nFortfahren?")) return;
     } catch (e) { alert("Turnier anlegen: " + errMsg(e)); return; }
   }
-  state.records = []; state.gameUI = {}; state.tableLot = {}; state.phase = "running";
-  save(); run = rebuildRun(); renderAll(); switchTab("games");
+  state.records = []; state.gameUI = {}; state.tableLot = {}; state.koOrder = null; state.pairingOverrides = {}; state.gameOrder = null; state.gameOrderReport = null; state.releasedTables = []; state.phase = "running";
+  save(); run = rebuildRun();
+  state.seedSnapshot = seedSnapshot(); save();
+  renderAll(); switchTab("games");
+}
+// Setzliste, wie sie bei der Gruppeneinteilung angewendet wurde — eingefroren zum Start (liegt im
+// Turnierzustand, übersteht also die Sicherung) und danach nie neu berechnet.
+function seedSnapshot() {
+  const groupOf = {}; for (const [n, ps] of Object.entries(run.groups || {})) ps.forEach(p => groupOf[pidOf(p)] = +n);
+  return {
+    at: Date.now(), ranking: !!(state.gp && state.gpRankingText),
+    rows: run.players.map(p => ({ seed: p.seed, name: fullName(p), club: p.club_shortname || "", rank: p.rank ?? null, rankVariant: p.rankVariant ?? null, group: groupOf[pidOf(p)] ?? null }))
+  };
+}
+function renderSeedSnapshot() {
+  const snap = state.seedSnapshot; if (!snap) return "";
+  const when = new Date(snap.at).toLocaleString("de-DE", { dateStyle: "short", timeStyle: "short" });
+  const rankCell = r => r.rank != null
+    ? `${r.rank}${r.rankVariant ? ` <span class="badge open" title="Abweichende Schreibweise in der Rangliste">⚠ ${escapeHtml(r.rankVariant)}</span>` : ""}`
+    : (snap.ranking ? `<span class="muted">ohne Rang</span>` : `<span class="muted">—</span>`);
+  return `<div class="card"><h2>Setzliste beim Turnierstart</h2>
+    <p class="muted">Stand ${escapeHtml(when)} — so wurde die Gruppeneinteilung gebildet.${snap.ranking ? " Rang = Deutsche Rangliste; ohne Rang in Meldereihenfolge am Ende." : ""}</p>
+    <div style="overflow-x:auto;"><table class="standings-table"><thead><tr><th>Setzplatz</th><th style="text-align:left">Spieler</th><th style="text-align:left">Verein</th><th>Rang</th><th>Gruppe</th></tr></thead>
+    <tbody>${snap.rows.map(r => `<tr><td class="rk">${r.seed}</td><td style="text-align:left">${escapeHtml(r.name)}</td><td style="text-align:left">${escapeHtml(r.club)}</td><td>${rankCell(r)}</td><td>${r.group != null ? r.group : "—"}</td></tr>`).join("")}</tbody></table></div></div>`;
 }
 // Attach-Modus (Multi-Laptop, Multi-Tag): Turnier wurde im Carambus-Web angelegt
 // (mit tournament_plan). Die App attached sich per Deeplink `?cb_tournament_id=<PK>` an
@@ -1647,7 +2185,7 @@ async function attachToTournament(tournamentId) {
   // Teilnehmer aus seeding.teams (Setzplatz-Reihenfolge). Für Single-Turniere = 1 Player/Team.
   const participants = [];
   for (const team of (seeding.teams || [])) {
-    for (const p of (team.players || [])) participants.push({ ...p, seed: participants.length + 1 });
+    for (const p of (team.players || [])) participants.push({ ...p, club_id: (p.club || team.club)?.id ?? null, seed: participants.length + 1 });
   }
   if (planMeta.players && participants.length !== planMeta.players) {
     if (!confirm(`Plan erwartet ${planMeta.players} Spieler, seeding liefert ${participants.length}. Trotzdem attachen?`)) return;
@@ -1707,6 +2245,7 @@ async function attachToTournament(tournamentId) {
   if (location.id != null || location.cc_id != null) state.location = location;
   state.availableTables = availableTables;
   state.tables = tables;
+  state.releasedTables = [];
   state.records = records;
   state.gameUI = gameUI;
   state.tableLot = {};
@@ -1749,6 +2288,49 @@ async function rebindTables() {
   }
 }
 
+// Phase 28-02: Tisch aus dem Turnier lösen / einzeln wieder einbinden (Eingriff 3).
+// state.tables ändert sich erst NACH der Serverbestätigung — umgekehrt entstünde bei Netzabbruch
+// der Zustand vom GP 17./18.10.: App glaubt den Tisch frei, der Server hält ihn gebunden.
+// Gelöste Tische stehen in state.releasedTables, damit die Leiste sie zum Einbinden anbietet.
+function tableBusy(name) { return Object.entries(state.gameUI).some(([k, u]) => u.table === name && !run?.results[k]); }
+async function releaseTable(name) {
+  if (tableBusy(name)) { alert(`Auf ${name} ist eine Partie angesetzt. Erst das Ansetzen zurücknehmen.`); return; }
+  if (!confirm(`${name} aus dem Turnier lösen?\n\nDer Tisch wird für den Vereinsbetrieb frei und verschwindet aus der Turnierübersicht. Mit „⟲ einbinden" kommt er zurück.`)) return;
+  if (isLive() && state.carambusTournament) {
+    try {
+      const r = await lockTable({ ...tournamentApiRef(), tableName: name, tableId: tableIdOf(name), lock: false });
+      if (r?.in_tournament) { alert(`${name} ist weiter gebunden — er hängt an einem anderen Turnier. Hier wurde nichts geändert.`); return; }
+    } catch (e) {
+      if (e.status === 409 && e.body?.error === "table_in_use") { alert(`${name} lässt sich nicht lösen.\n\n${e.body.detail || ""}`); return; }
+      alert(`${name} lösen: ` + errMsg(e)); return;
+    }
+  }
+  state.tables = state.tables.filter(n => n !== name);
+  state.releasedTables = [...new Set([...(state.releasedTables ?? []), name])];
+  save(); renderAll();
+}
+async function bindTable(name) {
+  if (isLive() && state.carambusTournament) {
+    try { await lockTable({ ...tournamentApiRef(), tableName: name, tableId: tableIdOf(name) }); }
+    catch (e) { alert(`${name} einbinden: ` + errMsg(e) + "\n\nMeist hängt der Tisch gerade an einem anderen Turnier."); return; }
+  }
+  if (!state.tables.includes(name)) state.tables = [...state.tables, name].sort((a, b) => (tableNo(a) ?? 0) - (tableNo(b) ?? 0));
+  state.releasedTables = (state.releasedTables ?? []).filter(n => n !== name);
+  save(); renderAll();
+}
+function tableChipsHtml() {
+  const bound = state.tables.map(name => {
+    const u = Object.entries(state.gameUI).find(([k, v]) => v.table === name && !run.results[k]);
+    const g = u ? run.plan.games.find(x => x.key === u[0]) : null;
+    const who = g ? `${shortName(resolveSlot(run, g.a))} vs ${shortName(resolveSlot(run, g.b))}` : "frei";
+    const act = g ? "" : `<button class="btn secondary chip-act tbl-release" data-name="${escapeHtml(name)}" title="Tisch aus dem Turnier lösen — gibt ihn für den Vereinsbetrieb frei">✕</button>`;
+    return `<div class="table-chip ${g ? "busy" : "free"}"><div class="tname">${escapeHtml(name)}${act}</div><div class="who">${escapeHtml(who)}</div></div>`;
+  });
+  const released = (state.releasedTables ?? []).map(name =>
+    `<div class="table-chip released"><div class="tname">${escapeHtml(name)}<button class="btn secondary chip-act tbl-bind" data-name="${escapeHtml(name)}" title="Tisch wieder an das Turnier binden">⟲ einbinden</button></div><div class="who">gelöst</div></div>`);
+  return bound.concat(released).join("");
+}
+
 // Aus geparsed executor_params: players (Summe g.pl), ngroups, tables (max t<N>).
 function derivePlanMeta(parsedPlan) {
   let players = 0;
@@ -1782,7 +2364,7 @@ async function resetTournament() {
       if (!confirm("Carambus-Abräumen fehlgeschlagen: " + errMsg(e) + "\n\nTrotzdem lokal verwerfen?")) return;
     }
   }
-  state.records = []; state.gameUI = {}; state.tableLot = {}; state.phase = "setup"; state.carambusTournament = null; save(); run = rebuildRun(); renderAll(); switchTab("setup");
+  state.records = []; state.gameUI = {}; state.tableLot = {}; state.koOrder = null; state.pairingOverrides = {}; state.gameOrder = null; state.gameOrderReport = null; state.releasedTables = []; state.phase = "setup"; state.carambusTournament = null; save(); run = rebuildRun(); renderAll(); switchTab("setup");
 }
 
 // ===== SPIELE & GRUPPEN =====
@@ -1790,7 +2372,9 @@ async function resetTournament() {
 // start_game (robust gegen doppelte Tischnamen einer Location); sonst Fallback auf den Namen.
 function tableIdOf(name) { const t = (state.availableTables || []).find(x => x.name === name); return t && t.id != null ? t.id : null; }
 function freeTableList() { const busy = new Set(Object.values(state.gameUI).filter(u => u.table).map(u => u.table)); return state.tables.filter(n => !busy.has(n)).sort((a, b) => (tableNo(a) ?? 0) - (tableNo(b) ?? 0)); }
-function tablesSorted() { return state.tables.slice().sort((a, b) => (tableNo(a) ?? 0) - (tableNo(b) ?? 0)); }
+// Gelöste Tische (Phase 28-02) bleiben in der Sortierung: tN zählt über die Position, und ohne sie
+// rückte beim Lösen von Tisch 2 der logische t3 auf Tisch 4. preferredTable verwirft sie, weil nicht frei.
+function tablesSorted() { return state.tables.concat(state.releasedTables ?? []).sort((a, b) => (tableNo(a) ?? 0) - (tableNo(b) ?? 0)); }
 function logicalToPhysical(label) { const m = /^t(\d+)$/.exec(String(label || "")); return m ? (tablesSorted()[(+m[1]) - 1] || null) : null; }
 // eae_pg-Choreografie: logischer Tisch tN → fester physischer Tisch. So „bleibt" der
 // Sieger an seinem Tisch (R2 trägt denselben logischen Tisch wie R1).
@@ -1815,7 +2399,7 @@ function gameStatus(key) { if (run.results[key]) return "done"; if (state.gameUI
 function renderGames() {
   const el = document.getElementById("tab-games");
   if (!run) { el.innerHTML = `<div class="card"><p class="muted">Noch kein Turnier — erst im Setup erzeugen.</p></div>`; return; }
-  const ready = runReadyGames(run).filter(g => !state.gameUI[g.key]?.table);
+  const ready = startableGames();
   const running = runReadyGames(run).filter(g => state.gameUI[g.key]?.table).concat(
     run.plan.games.filter(g => state.gameUI[g.key]?.table && !run.results[g.key]).map(g => ({ ...g, playerA: resolveSlot(run, g.a), playerB: resolveSlot(run, g.b) }))
   );
@@ -1827,7 +2411,7 @@ function renderGames() {
   el.innerHTML = `
     <div class="card">
       <h2>Tische</h2>
-      <div class="tables-bar">${state.tables.map(name => { const u = Object.entries(state.gameUI).find(([k, v]) => v.table === name && !run.results[k]); const g = u ? run.plan.games.find(x => x.key === u[0]) : null; const who = g ? `${shortName(resolveSlot(run, g.a))} vs ${shortName(resolveSlot(run, g.b))}` : "frei"; return `<div class="table-chip ${g ? "busy" : "free"}"><div class="tname">${escapeHtml(name)}</div><div class="who">${escapeHtml(who)}</div></div>`; }).join("")}</div>
+      <div class="tables-bar">${tableChipsHtml()}</div>
       <div class="toolbar">
         <button class="btn" id="btnFill" ${ready.length && free.length ? "" : "disabled"}>▶ Freie Tische belegen</button>
         ${isLive() && runningUniq.length ? `<button class="btn secondary" id="btnPollAll">📥 Ergebnisse holen</button>` : ``}
@@ -1839,15 +2423,17 @@ function renderGames() {
     <div class="card"><h2>Laufend (${runningUniq.length})</h2>${runningUniq.length ? `<div class="matches-grid">${runningUniq.map(g => matchCard(g, "running", free)).join("")}</div>` : `<p class="muted">Kein laufendes Spiel.</p>`}</div>
     ${doneGames.length ? `<div class="card"><h2>Erledigt (${doneGames.length})</h2><div class="matches-grid">${doneGames.map(g => matchCard(g, "done", free)).join("")}</div></div>` : ``}
     <div class="card"><h2>Gruppen</h2><div class="groups-grid">${run.plan.groups.map(gr => groupCard(gr.n)).join("") || `<p class="muted">Keine Gruppenphase.</p>`}</div></div>
-    <div class="card"><h2>Platzierungs-/Finalrunde</h2>${renderPlacementList()}</div>`;
+    <div class="card"><h2>Platzierungs-/Finalrunde</h2>${koSeedHtml()}${koPairEditorHtml()}${koRoundPairEditorHtml()}${renderPlacementList()}</div>`;
   bindGameActions(el);
 }
 
 // Ausstoss-Tausch: Wer den Ausstoss gewinnt, bestimmt den Anstoss — und Carambus
 // stellt den Anstoss-Spieler zwingend als "playera" nach links (switch_players
-// vertauscht dabei die game_participation.role IN DER DB). Das Ergebnis kommt
-// danach positionsbasiert zurueck (Ergebnis1 = playera), ohne Spieler-Identitaet.
-// Deshalb pflegen wir die Scoreboard-Reihenfolge hier von Hand nach.
+// vertauscht dabei die game_participation.role IN DER DB). Seit Phase 30 holt
+// syncRunningSides() die Belegung vom Server (running_games) und setzt swapped selbst;
+// der Knopf "⇄ Spieler tauschen" bleibt Rueckfall (offline, Server ohne Endpunkt,
+// Identitaet nicht eindeutig). swapped wirkt auf die Anzeige und auf mapAckResult nur
+// im Positions-Rueckfall — mit participants[] ordnet die App ueber die Identitaet zu.
 // Siehe HANDOFF-to-carambus-scoreboard-texte-und-monitor-state.md, Befund 4.
 function isSwapped(key) { return !!state.gameUI[key]?.swapped; }
 function applySwap(key, res) { return (res && isSwapped(key)) ? { a: res.b, b: res.a } : res; }
@@ -1860,12 +2446,50 @@ function toggleSwap(key) {
   // allein waere nach dem naechsten Reload wieder weg.
   const rec = (state.records || []).find(r => r.key === key);
   if (rec && rec.res) {
-    rec.res = { a: rec.res.b, b: rec.res.a };
-    const d = decideGame(rec.res, state.format.balls_goal, state.format.balls_goal);
-    rec.winner = d.winner || (rec.winner === "a" ? "b" : (rec.winner === "b" ? "a" : null));
-    run = rebuildRun();
+    const res = { a: rec.res.b, b: rec.res.a };
+    const d = decideGame(res, state.format.balls_goal, state.format.balls_goal);
+    applyCorrection(key, res, d.winner || (rec.winner === "a" ? "b" : (rec.winner === "b" ? "a" : null)));
+    return;
   }
   save(); renderAll();
+}
+
+// Phase 28-01: Ein versehentlich angesetztes Spiel zuruecknehmen — der Gegenweg zu
+// startGameAt. Live raeumt cancel_game den Tisch serverseitig ab UND haelt ihn am Turnier
+// gebunden; offline genuegt das Loeschen des gameUI-Eintrags.
+//
+// carambusFetch wirft bei jedem non-2xx (CarambusError mit .status und .body) — der 409
+// kommt also ueber den catch-Zweig, nicht als Rueckgabewert.
+async function uncallGame(key) {
+  const g = run.plan.games.find(x => x.key === key);
+  if (!g) return;
+  const a = resolveSlot(run, g.a), b = resolveSlot(run, g.b);
+  const tisch = state.gameUI[key]?.table || "—";
+  if (!confirm(`Ansetzen zurücknehmen?\n\n${gameLabel(g)}: ${shortName(a)} vs ${shortName(b)}\nTisch: ${tisch}\n\nDas Spiel wird wieder startbereit, der Tisch frei. Erfasste Ergebnisse gibt es hier noch keine.`)) return;
+
+  if (isLive() && state.gameUI[key]?.external_id) {
+    try {
+      const { body } = await cancelGame({ ...tournamentApiRef(), gameExternalId: state.gameUI[key].external_id });
+      if (body && body.still_bound === false) {
+        alert(`Zurückgenommen, aber der Tisch „${tisch}" hängt nicht mehr am Turnier.\n\nVor dem nächsten Start „Tische neu binden" drücken, sonst scheitert er mit „Table not bound".`);
+      }
+    } catch (e) {
+      if (e.status === 409) {
+        alert(`Zurücknehmen nicht möglich — auf dem Tisch wurde schon gespielt.\n\n${e.body?.detail || ""}\n\nStattdessen das Ergebnis erfassen oder holen.`);
+        return;
+      }
+      if (e.status === 422 && String(e.body?.error || "").startsWith("Game not found")) {
+        // Carambus kennt das Spiel nicht (mehr) — dann ist hier nichts mehr abzuräumen,
+        // und der lokale Eintrag darf trotzdem weg.
+        if (!confirm("Carambus kennt dieses Spiel nicht (mehr).\n\nNur lokal zurücknehmen?")) return;
+      } else {
+        alert("Zurücknehmen: " + errMsg(e));
+        return;
+      }
+    }
+  }
+  delete state.gameUI[key];
+  save(); renderGames();
 }
 
 function matchCard(g, mode, free) {
@@ -1875,21 +2499,158 @@ function matchCard(g, mode, free) {
   const swapped = mode === "running" && isSwapped(g.key);
   const slots = swapped ? `${slot(b, "b")}${slot(a, "a")}` : `${slot(a, "a")}${slot(b, "b")}`;
   let actions = "";
-  if (mode === "ready") { const pref = preferredTable(g, new Set(free)); actions = free.length ? `<select class="m-table" data-id="${g.key}">${free.map(t => `<option value="${escapeHtml(t)}"${t === pref ? " selected" : ""}>${escapeHtml(t)}</option>`).join("")}</select><button class="btn m-start" data-id="${g.key}">▶ Starten</button>` : `<span class="muted">kein freier Tisch</span>`; }
-  else if (mode === "done") actions = `<button class="btn secondary m-swap" data-id="${g.key}" title="Ergebnis seitenverkehrt uebernommen? Hier drehen">⇄ Ergebnis drehen</button>`;
-  else if (mode === "running") actions = `<button class="btn ${swapped ? "" : "secondary"} m-swap" data-id="${g.key}" title="Reihenfolge an das Scoreboard angleichen — oben steht, wer angestossen hat">⇄ ${swapped ? "getauscht" : "Spieler tauschen"}</button>${isLive() ? `<button class="btn m-poll" data-id="${g.key}">📥 Ergebnis holen</button>` : ``}<button class="btn secondary m-manual" data-id="${g.key}">✎ Ergebnis erfassen</button>`;
+  if (mode === "ready" && playerBusy(g)) actions = `<span class="muted">wartet — Spieler am Tisch</span>`;
+  else if (mode === "ready") { const pref = preferredTable(g, new Set(free)); actions = free.length ? `<select class="m-table" data-id="${g.key}">${free.map(t => `<option value="${escapeHtml(t)}"${t === pref ? " selected" : ""}>${escapeHtml(t)}</option>`).join("")}</select><button class="btn m-start" data-id="${g.key}">▶ Starten</button>` : `<span class="muted">kein freier Tisch</span>`; }
+  else if (mode === "done") { const corr = (state.records || []).find(r => r.key === g.key)?.corrected?.length; actions = `<button class="btn secondary m-manual" data-id="${g.key}" title="Spielzettel weicht ab? Ergebnis korrigieren">✎ Korrigieren</button><button class="btn secondary m-swap" data-id="${g.key}" title="Ergebnis seitenverkehrt uebernommen? Hier drehen">⇄ Ergebnis drehen</button>${corr ? `<span class="badge open" title="Ergebnis wurde nachträglich korrigiert">korrigiert</span>` : ""}`; }
+  else if (mode === "running") actions = `<button class="btn ${swapped ? "" : "secondary"} m-swap" data-id="${g.key}" title="Reihenfolge an das Scoreboard angleichen — oben steht, wer angestossen hat">⇄ ${swapped ? "getauscht" : "Spieler tauschen"}</button>${isLive() ? `<button class="btn m-poll" data-id="${g.key}">📥 Ergebnis holen</button>` : ``}<button class="btn secondary m-manual" data-id="${g.key}">✎ Ergebnis erfassen</button><button class="btn secondary m-uncall" data-id="${g.key}" title="Versehentlich angesetzt? Tisch wieder freigeben — geht nur, solange nicht gespielt wurde">↩ Ansetzen zurücknehmen</button>`;
   const hint = swapped ? `<div class="muted" style="font-size:.85em;padding:2px 0 0 2px;">Reihenfolge wie auf dem Scoreboard</div>` : ``;
-  return `<div class="m-card ${mode}"><div class="m-top"><span>${escapeHtml(gameLabel(g))}</span><span class="m-id">${escapeHtml(g.key)}${state.gameUI[g.key]?.table ? " · " + escapeHtml(state.gameUI[g.key].table) : ""}</span></div>${slots}${hint}<div class="m-actions">${actions}</div><div id="manual-${cssId(g.key)}"></div></div>`;
+  return `<div class="m-card ${mode}"><div class="m-top"><span>${escapeHtml(gameLabel(g))} ${pairingBadge(g)}</span><span class="m-id">${escapeHtml(g.key)}${state.gameUI[g.key]?.table ? " · " + escapeHtml(state.gameUI[g.key].table) : ""}</span></div>${slots}${hint}<div class="m-actions">${actions}</div><div id="manual-${cssId(g.key)}"></div></div>`;
 }
-function gameLabel(g) { if (g.kind === "group") return `Gruppe ${g.group}${g.round ? " · R" + g.round : ""}`; const names = { fin: "Finale", hf1: "Halbfinale 1", hf2: "Halbfinale 2", hf: "Halbfinale", qf: "Viertelfinale" }; return names[g.key] || (g.key.startsWith("p<") ? "Platz " + g.key.slice(2, -1) : g.key); }
+function gameLabel(g) { const bi = run ? biathlonVariant(run.plan, g) : null; const v = bi ? " · " + bi.label : ""; return gameLabelBase(g) + v; }
+function gameLabelBase(g) { if (g.kind === "group") return `Gruppe ${g.group}${g.round ? " · R" + g.round : ""}${g.listNo != null ? ` · Partie ${g.listNo}${g.listTime ? ", " + g.listTime : ""}` : ""}`; const names = { fin: "Finale", hf1: "Halbfinale 1", hf2: "Halbfinale 2", hf: "Halbfinale", qf: "Viertelfinale" }; let m;
+  if ((m = /^quali(\d+)$/.exec(g.key))) return `Quali Gruppe ${m[1]} (2. vs. 3.)`;
+  if ((m = /^8f(\d+)$/.exec(g.key))) return `Achtelfinale ${m[1]}`;
+  if ((m = /^[qv]f(\d+)$/.exec(g.key))) return `Viertelfinale ${m[1]}`; // qf (GP) und vf (Carambus-T-Pläne, Plan 28-05)
+  return names[g.key] || (g.key.startsWith("p<") ? "Platz " + g.key.slice(2, -1) : g.key); }
 function cssId(key) { return key.replace(/[^a-z0-9]+/gi, "_"); }
 
 function groupCard(n) {
   const st = runGroupStandings(run, n);
   const complete = groupComplete(run, n);
-  const rows = st.map((s, i) => `<tr class="${complete && i < 2 ? "q" : ""}"><td class="rk">${i + 1}</td><td style="text-align:left">${nameHtml(s.player)}</td><td>${s.points}</td><td style="font-family:monospace">${s.gd.toFixed(2)}</td></tr>`).join("");
+  const gp = run.plan.rank === "dbu-gp"; // GD = eigene ÷ gegnerische Punkte (DBU GP Kegel § 2.2)
+  const gdTxt = s => gp ? (Number.isFinite(s.gdq) ? s.gdq.toFixed(2) : "∞") : s.gd.toFixed(2);
+  const rows = st.map((s, i) => `<tr class="${complete && i < 2 ? "q" : ""}"><td class="rk">${i + 1}</td><td style="text-align:left">${nameHtml(s.player)}</td><td>${s.points}</td><td style="font-family:monospace">${gdTxt(s)}</td>${gp ? `<td>${s.b3 || ""}</td>` : ""}</tr>`).join("");
   return `<div><h3 style="color:var(--accent);">Gruppe ${n} ${complete ? '<span class="badge done">fertig</span>' : '<span class="badge open">läuft</span>'}</h3>
-    <table class="standings-table"><thead><tr><th>#</th><th style="text-align:left">Spieler</th><th>Pkt</th><th>GD</th></tr></thead><tbody>${rows}</tbody></table></div>`;
+    <table class="standings-table"><thead><tr><th>#</th><th style="text-align:left">Spieler</th><th>Pkt</th><th>GD</th>${gp ? `<th title="Dreiband-Punkte">3B</th>` : ""}</tr></thead><tbody>${rows}</tbody></table></div>`;
+}
+// Lesbare Bezeichnung eines noch nicht aufgelösten Plan-Verweises (statt „ks.rk1“, „g2.rk3“ …)
+function refLabel(ref) {
+  let m; const r = String(ref ?? "");
+  if ((m = /^ks\.rk(\d+)$/.exec(r))) return `Gesetzter ${m[1]}`;
+  if ((m = /^g(\d+)\.rk(\d+)$/.exec(r))) return `Gruppe ${m[1]}, Platz ${m[2]}`;
+  if ((m = /^g(\d+)\.p(\d+)$/.exec(r))) return `Gruppe ${m[1]}, Position ${m[2]}`;
+  if ((m = /^sl\.rk(\d+)$/.exec(r))) return `Setzplatz ${m[1]}`;
+  if ((m = /^\((.+)\)\.gk(\d+)$/.exec(r))) {
+    const round = /^qf/.test(m[1]) ? "Viertelfinal" : /^8f/.test(m[1]) ? "Achtelfinal" : "KO";
+    return `${m[2]}. der ${round}-Verlierer (nach GD)`;
+  }
+  if ((m = /^\((.+)\)\.rk(?:-rand-\d+-)?(\d+)$/.exec(r))) {
+    const kinds = [...new Set(m[1].split(/\s*\+\s*/).map(x => { let k; if ((k = /^g\d+\.rk(\d+)$/.exec(x))) return `Gruppen-${k[1]}.`; if (/^quali\d+\.rk2$/.test(x)) return "Quali-Verlierer"; return refLabel(x); }))];
+    return `${m[2]}. aus ${kinds.join(" / ")}`;
+  }
+  if ((m = /^(.+)\.rk([12])$/.exec(r))) { const g = run?.plan.games.find(x => x.key === m[1]); return `${m[2] === "1" ? "Sieger" : "Verlierer"} ${g ? gameLabelBase(g) : m[1]}`; }
+  return r;
+}
+// KO-Setzung (DBU GP Kegel § 2.3 Abs. 4): die Reihenfolge, aus der die KO-Paarungen entstehen
+function koSeedHtml() {
+  if (!run?.plan.koseed) return "";
+  // Phase 28-04: der Satz zur Paarung folgt dem gewählten Modus — vorher stand hier immer „Bester gegen Schlechtesten“
+  const paired = { seeded: "Gepaart wird Bester gegen Schlechtesten.", cross: "Gepaart wird über Kreuz: Gruppenerste gegen Gruppenzweite der Nachbargruppe.", manual: "Die Paarungen sind von Hand geändert." }[koScheme()];
+  const hint = `<p class="muted" style="margin:0 0 8px;">Gesetzt nach Abschluss aller Gruppen- und Quali-Spiele: Gruppenplatz, Partiepunkte je Partie, GD, bester Einzel-GD, Höchstserie, zuletzt Setzplatz (Ausschreibung § 2.3 Abs. 4). ${paired}</p>`;
+  const list = koSeedList(run);
+  if (!list) return hint + `<p class="muted">Die Setzung steht fest, sobald alle Gruppen- und Quali-Spiele beendet sind.</p>`;
+  const own = state.koOrder ? `<div class="alert" style="margin:0 0 8px;">Die Paarungen der ersten KO-Runde weichen von dieser Setzung ab: ${escapeHtml(KO_SCHEME_LABEL[koScheme()])}.</div>` : "";
+  const groupOf = {}; for (const [n, ps] of Object.entries(run.groups)) ps.forEach(p => groupOf[pidOf(p)] = n);
+  const origin = e => { const q = /^quali(\d+)\.rk1$/.exec(e.ref); return q ? `Gruppe ${q[1]}, Sieger Quali` : `Gruppe ${groupOf[pidOf(e.player)] ?? "?"}, Platz ${e.place}`; };
+  const f = v => Number.isFinite(v) ? v.toFixed(2) : "∞";
+  return hint + own + `<div style="overflow-x:auto;"><table class="standings-table" style="margin-bottom:10px;"><thead><tr><th>Gesetzt</th><th style="text-align:left">Spieler</th><th style="text-align:left">Herkunft</th><th>Pkt/Partie</th><th>GD</th><th>bester GD</th><th>HS</th></tr></thead><tbody>${list.map((e, i) => `<tr><td class="rk">${i + 1}</td><td style="text-align:left">${nameHtml(e.player)}</td><td style="text-align:left">${escapeHtml(origin(e))}</td><td>${f(e.ppg)}</td><td>${f(e.gdq)}</td><td>${f(e.bestq)}</td><td>${e.hs || ""}</td></tr>`).join("")}</tbody></table></div>`;
+}
+// Paarungen der ersten KO-Runde ändern (GP-Nachbereitung A): Schema wählen oder Spieler tauschen,
+// bis das erste KO-Spiel gestartet ist. state.koOrder = Mitglieds-Ref je Setzposition (null = Setzung).
+function koLocked() { return koFirstGames(run).some(g => run.results[g.key] || state.gameUI[g.key]?.table); }
+function koScheme() {
+  if (!state.koOrder) return "seeded";
+  return JSON.stringify(state.koOrder) === JSON.stringify(koCrossOrder(run)) ? "cross" : "manual";
+}
+const KO_SCHEME_LABEL = { seeded: "Gesetzt nach Rangliste (Ausschreibung § 2.3 Abs. 4)", cross: "Gruppen über Kreuz", manual: "Von Hand geändert" };
+// Phase 28-04: der Modus ist schon während der Gruppenphase wählbar — „über Kreuz“ braucht nur die Gruppenplätze
+// aus dem Plan (koCrossOrder), keine Ergebnisse. Namen und Tausch je Partie erst mit der Setzung (koSeedList).
+// Vorher erschien die Auswahl erst nach allen Gruppen- und Quali-Spielen und war beim GP nicht auffindbar.
+function koPairEditorHtml() {
+  const games = run?.plan.koseed ? koFirstGames(run) : [];
+  if (!games.length) return ""; // kein GP-Plan, oder erste KO-Runde per Konsole verdrahtet (keine ks.rk-Verweise)
+  const scheme = koScheme(), title = `Paarungen ${koFirstRoundName(run)}`;
+  if (koLocked()) return `<p class="muted" style="margin:0 0 10px;">${escapeHtml(title)}: <strong>${escapeHtml(KO_SCHEME_LABEL[scheme])}</strong> — fest, das erste KO-Spiel ist gestartet.</p>`;
+  const schemeSelect = `<div class="toolbar"><label class="muted" for="koScheme">${escapeHtml(title)}</label>
+      <select id="koScheme">${["seeded", "cross"].map(k => `<option value="${k}" ${scheme === k ? "selected" : ""}>${escapeHtml(KO_SCHEME_LABEL[k])}</option>`).join("")}${scheme === "manual" ? `<option value="manual" selected disabled>${KO_SCHEME_LABEL.manual}</option>` : ""}</select></div>`;
+  const seeded = koSeedList(run);
+  if (!seeded && !state.koOrder) {
+    // Gruppen noch offen, Setzung nach Rangliste: die Plätze sind erst mit den Ergebnissen bekannt — kein Tausch
+    return `<div style="margin:0 0 12px;">${schemeSelect}
+    <div style="overflow-x:auto;"><table class="standings-table"><tbody>${games.map(g => `<tr><td style="text-align:left">${escapeHtml(gameLabelBase(g))}</td><td>${escapeHtml(refLabel(g.a))}</td><td>–</td><td>${escapeHtml(refLabel(g.b))}</td></tr>`).join("")}</tbody></table></div>
+    <div class="scheme-hint">Jetzt wählbar, bis das erste KO-Spiel angesetzt ist — am besten vor „Freie Tische belegen“. Für eine freie Paarung „Gruppen über Kreuz“ wählen und dann je Partie tauschen.</div></div>`;
+  }
+  // Phase 28-06: Tausch je Partie auch während der Gruppenphase — dann mit Gruppenplätzen statt Namen
+  const order = seeded ? koEffectiveOrder(run) : state.koOrder;
+  const opt = (sel) => order.map(ref => { const p = seeded && memberStat(run, ref)?.player; return `<option value="${escapeHtml(ref)}" ${ref === sel ? "selected" : ""}>${escapeHtml(p ? `${fullName(p)} (${refLabel(ref)})` : refLabel(ref))}</option>`; }).join("");
+  const slot = r => { const pos = +r.slice(5) - 1; return `<select class="ko-slot" data-pos="${pos}">${opt(order[pos])}</select>`; };
+  return `<div style="margin:0 0 12px;">${schemeSelect}
+    <div style="overflow-x:auto;"><table class="standings-table"><tbody>${games.map(g => `<tr><td style="text-align:left">${escapeHtml(gameLabelBase(g))}</td><td>${slot(g.a)}</td><td>–</td><td>${slot(g.b)}</td></tr>`).join("")}</tbody></table></div>
+    <div class="scheme-hint">Änderbar, bis das erste KO-Spiel gestartet ist. Wer in einer Paarung gewählt wird, tauscht den Platz mit dem bisherigen — so ist jede Paarung möglich.</div></div>`;
+}
+function setKoOrder(order) { state.koOrder = order; save(); run = rebuildRun(); renderAll(); }
+function bindKoPairEditor(el) {
+  el.querySelector("#koScheme")?.addEventListener("change", e => {
+    if (e.target.value === "seeded") return setKoOrder(null);
+    const cross = koCrossOrder(run); if (!cross) { alert("„Über Kreuz“ geht für diesen Plan nicht."); renderAll(); return; }
+    setKoOrder(cross);
+  });
+  el.querySelectorAll(".ko-slot").forEach(sel => sel.addEventListener("change", () => {
+    if (koLocked()) { renderAll(); return; }
+    const seeded = koSeedList(run)?.map(x => x.ref);
+    const order = seeded ? koEffectiveOrder(run) : [...(state.koOrder ?? [])], pos = +sel.dataset.pos, other = order.indexOf(sel.value);
+    if (other < 0 || other === pos) return;
+    [order[pos], order[other]] = [order[other], order[pos]];
+    setKoOrder(seeded && JSON.stringify(order) === JSON.stringify(seeded) ? null : order);
+  }));
+}
+// Paarungen späterer KO-Runden ändern (Eingriff 2): je Runde mit Tauschklasse, bis eine ihrer Partien angesetzt ist.
+// state.pairingOverrides = Overlay neben dem Plan (applyPairingOverrides), leer = Paarung laut Plan.
+function koRoundGames(round) { const keys = new Set(koSwapClasses(run.plan).filter(c => c.round === round).flatMap(c => c.slots.map(s => s.key))); return run.plan.games.filter(g => keys.has(g.key)); }
+function koRoundLocked(round) { return koRoundGames(round).some(g => run.results[g.key] || state.gameUI[g.key]?.table); }
+function koRoundName(round) { return gameLabelBase(koRoundGames(round)[0]).replace(/\s\d+$/, ""); }
+function koRoundPairEditorHtml() {
+  if (!run) return "";
+  const classes = koSwapClasses(run.plan), rounds = [...new Set(classes.map(c => c.round))];
+  return rounds.map(round => {
+    const games = koRoundGames(round), name = koRoundName(round), changed = games.some(g => g.overridden);
+    const status = changed ? "geändert" : "laut Plan";
+    if (koRoundLocked(round)) return `<p class="muted" style="margin:0 0 10px;">Paarungen ${escapeHtml(name)}: <strong>${status}</strong> — fest, eine Partie ist angesetzt.</p>`;
+    const label = ref => { const p = resolveSlot(run, ref); return p ? `${fullName(p)} (${refLabel(ref)})` : refLabel(ref); };
+    const slot = (g, side) => { const c = classes.find(c => c.round === round && c.slots.some(s => s.key === g.key && s.side === side));
+      if (!c) return escapeHtml(label(g[side]));
+      const refs = c.slots.map(s => run.plan.games.find(x => x.key === s.key)[s.side]);
+      return `<select class="ko-round-slot" data-key="${escapeHtml(g.key)}" data-side="${side}">${refs.map(ref => `<option value="${escapeHtml(ref)}" ${ref === g[side] ? "selected" : ""}>${escapeHtml(label(ref))}</option>`).join("")}</select>`; };
+    // Plan 28-05: ein Tausch unter Gruppenplätzen kann zwei Spieler derselben Gruppe gegeneinander setzen — erlaubt, aber sichtbar
+    const sameGroup = g => { const ga = /^g(\d+)\.rk/.exec(String(g.a).trim()), gb = /^g(\d+)\.rk/.exec(String(g.b).trim()); return ga && gb && ga[1] === gb[1] ? ga[1] : null; };
+    const note = g => { const n = sameGroup(g); return n ? `<span class="muted" style="font-size:.85em;">beide aus Gruppe ${escapeHtml(n)}</span>` : ""; };
+    return `<div style="margin:0 0 12px;"><div class="toolbar"><span class="muted">Paarungen ${escapeHtml(name)}: <strong>${status}</strong></span>${changed ? `<button class="btn secondary ko-round-reset" data-round="${round}">Paarung laut Plan</button>` : ""}</div>
+    <div style="overflow-x:auto;"><table class="standings-table"><tbody>${games.map(g => `<tr><td style="text-align:left">${escapeHtml(gameLabelBase(g))}</td><td>${slot(g, "a")}</td><td>–</td><td>${slot(g, "b")}</td><td>${note(g)}</td></tr>`).join("")}</tbody></table></div>
+    <div class="scheme-hint">Änderbar, bis eine Partie dieser Runde angesetzt ist. Wer gewählt wird, tauscht den Platz mit dem bisherigen Spieler.</div></div>`;
+  }).join("");
+}
+function setPairingOverrides(ov) { state.pairingOverrides = ov; save(); run = rebuildRun(); renderAll(); }
+function bindKoRoundPairEditor(el) {
+  el.querySelectorAll(".ko-round-slot").forEach(sel => sel.addEventListener("change", () => {
+    const x = { key: sel.dataset.key, side: sel.dataset.side }, g = run.plan.games.find(q => q.key === x.key);
+    if (!g || koRoundLocked(g.round)) { renderAll(); return; }
+    const y = koSwapClasses(run.plan).flatMap(c => c.slots).map(s => ({ key: s.key, side: s.side }))
+      .find(s => run.plan.games.find(q => q.key === s.key)[s.side] === sel.value);
+    const next = y && swapPairingSlots(run.plan, state.pairingOverrides ?? {}, x, y);
+    if (!next) { renderAll(); return; }
+    setPairingOverrides(next);
+  }));
+  el.querySelectorAll(".ko-round-reset").forEach(b => b.addEventListener("click", () => {
+    const round = +b.dataset.round; if (koRoundLocked(round)) { renderAll(); return; }
+    const next = { ...(state.pairingOverrides ?? {}) }; koRoundGames(round).forEach(g => delete next[g.key]);
+    setPairingOverrides(next);
+  }));
+}
+// Badge an der Partie, deren Paarung vom Plan abweicht — mit der Herkunft laut Plan
+function pairingBadge(g) {
+  if (!g.overridden?.length) return "";
+  const from = g.overridden.map(s => refLabel(s === "a" ? g.planA : g.planB)).join(", ");
+  return `<span class="badge open" title="laut Plan: ${escapeHtml(from)}">Paarung geändert</span>`;
 }
 function renderPlacementList() {
   const pg = run.plan.games.filter(g => g.kind === "placement");
@@ -1897,8 +2658,8 @@ function renderPlacementList() {
   return `<div class="matches-grid">` + pg.map(g => {
     const a = resolveSlot(run, g.a), b = resolveSlot(run, g.b), st = gameStatus(g.key);
     const res = run.results[g.key]?.res, winner = run.results[g.key]?.winner;
-    const slot = (p, ref, side) => { let cls = "pn"; if (!p) cls += " pending"; if (winner) cls += (winner === side ? " win" : " lose"); const sc = res ? `${res[side]?.balls ?? "-"}` : ""; return `<div class="m-slot"><span class="${cls}">${p ? nameHtml(p) : escapeHtml(ref)}</span><span class="sc">${escapeHtml(sc)}</span></div>`; };
-    return `<div class="m-card ${st || ""}"><div class="m-top"><span>${escapeHtml(gameLabel(g))}</span><span class="badge ${st === "done" ? "done" : st === "running" ? "running" : ""}">${st === "done" ? "fertig" : st === "running" ? "läuft" : (a && b ? "bereit" : "wartet")}</span></div>${slot(a, g.a, "a")}${slot(b, g.b, "b")}</div>`;
+    const slot = (p, ref, side) => { let cls = "pn"; if (!p) cls += " pending"; if (winner) cls += (winner === side ? " win" : " lose"); const sc = res ? `${res[side]?.balls ?? "-"}` : ""; return `<div class="m-slot"><span class="${cls}">${p ? nameHtml(p) : escapeHtml(refLabel(ref))}</span><span class="sc">${escapeHtml(sc)}</span></div>`; };
+    return `<div class="m-card ${st || ""}"><div class="m-top"><span>${escapeHtml(gameLabel(g))} ${pairingBadge(g)}</span><span class="badge ${st === "done" ? "done" : st === "running" ? "running" : ""}">${st === "done" ? "fertig" : st === "running" ? "läuft" : (a && b ? "bereit" : "wartet")}</span></div>${slot(a, g.a, "a")}${slot(b, g.b, "b")}</div>`;
   }).join("") + `</div>`;
 }
 
@@ -1909,6 +2670,11 @@ function bindGameActions(el) {
   el.querySelectorAll(".m-poll").forEach(b => b.addEventListener("click", () => pollGame(b.dataset.id)));
   el.querySelectorAll(".m-manual").forEach(b => b.addEventListener("click", () => openManual(b.dataset.id)));
   el.querySelectorAll(".m-swap").forEach(b => b.addEventListener("click", () => toggleSwap(b.dataset.id)));
+  el.querySelectorAll(".m-uncall").forEach(b => b.addEventListener("click", () => uncallGame(b.dataset.id)));
+  el.querySelectorAll(".tbl-release").forEach(b => b.addEventListener("click", () => releaseTable(b.dataset.name)));
+  el.querySelectorAll(".tbl-bind").forEach(b => b.addEventListener("click", () => bindTable(b.dataset.name)));
+  bindKoPairEditor(el);
+  bindKoRoundPairEditor(el);
 }
 function cssEsc(s) { return s.replace(/["\\]/g, "\\$&"); }
 
@@ -1916,7 +2682,14 @@ async function startGameOnTable(key, table) {
   if (!table) { alert("Kein Tisch frei."); return; }
   const g = run.plan.games.find(x => x.key === key); const a = resolveSlot(run, g.a), b = resolveSlot(run, g.b);
   if (!a || !b) { alert("Spiel nicht spielbereit."); return; }
+  if (playerBusy(g)) { alert(`${shortName(a)} oder ${shortName(b)} spielt gerade an einem anderen Tisch.`); return; }
   const ext = gameExternalId(key);
+  const bi = biathlonVariant(run.plan, g); // Grand Prix: Variante je Phase
+  const goal = bi ? bi.balls_goal : state.format.balls_goal;
+  const fmt = bi
+    ? { innings_goal: 0, biathlon: { balls_goal_3b: bi.balls_goal_3b, innings_goal_3b: bi.innings_goal_3b } }
+    : { innings_goal: state.format.innings_goal, allow_follow_up: g.kind === "group" };
+  if (run.plan.warmup) fmt.warmup_minutes = run.plan.warmup;
   if (isLive()) {
     try {
       // Scoreboard-Typ aus table_kind der gewählten Disziplin ableiten (Pool/Snooker/Karambol).
@@ -1924,30 +2697,60 @@ async function startGameOnTable(key, table) {
       const ff = Carambus.util.freeGameForm({ tableKind: disc?.table_kind, discipline: state.discipline });
       await startGame({
         ...tournamentApiRef(), gameExternalId: ext, tableName: table, tableId: tableIdOf(table),
-        participants: [{ role: "playera", player: cleanPlayerRef(a), discipline: state.discipline, balls_goal: state.format.balls_goal },
-                       { role: "playerb", player: cleanPlayerRef(b), discipline: state.discipline, balls_goal: state.format.balls_goal }],
-        format: { innings_goal: state.format.innings_goal, free_game_form: ff, sets_to_play: 1, sets_to_win: 1, allow_follow_up: g.kind === "group" }
+        roundNo: Number.isInteger(g.round) ? g.round : null, // Planrunde; KO-Runden zählen im GP weiter (Quali, AF, VF …)
+        participants: [startParticipant("playera", a, goal), startParticipant("playerb", b, goal)],
+        format: { ...fmt, free_game_form: ff, sets_to_play: 1, sets_to_win: 1 }
       });
     } catch (e) { alert("Spiel starten: " + errMsg(e)); return; }
   }
-  state.gameUI[key] = { table, external_id: ext, swapped: false }; save(); renderGames();
+  state.gameUI[key] = { table, external_id: ext, swapped: false }; save(); renderGames(); syncRunningSides();
+}
+// Spieler, die gerade an einem Tisch stehen, bekommen kein zweites Spiel.
+function busyPids() { const s = new Set(); for (const [k, u] of Object.entries(state.gameUI)) { if (!u.table || run.results[k]) continue; const g = run.plan.games.find(x => x.key === k); if (!g) continue; [resolveSlot(run, g.a), resolveSlot(run, g.b)].forEach(p => p && s.add(pidOf(p))); } return s; }
+function playerBusy(g, busy = busyPids()) { return [resolveSlot(run, g.a), resolveSlot(run, g.b)].some(p => p && busy.has(pidOf(p))); }
+// Bereite Spiele rundenweise über alle Gruppen (R1 aller Gruppen vor R2 …), ohne belegte Spieler.
+function startableGames() {
+  return runReadyGames(run).filter(x => !state.gameUI[x.key]?.table)
+    .sort((x, y) => ((x.round ?? 0) - (y.round ?? 0)) || ((x.listPos ?? Infinity) - (y.listPos ?? Infinity)) || ((x.group ?? 0) - (y.group ?? 0)));
 }
 async function fillFreeTables() {
   // 1. Choreografie-Tische bevorzugt (eae_pg: Sieger bleibt am Tisch / Gruppentische)
-  for (const g of runReadyGames(run).filter(x => !state.gameUI[x.key]?.table)) {
+  for (const g of startableGames()) {
+    if (playerBusy(g)) continue;
     const pref = preferredTable(g, new Set(freeTableList()));
     if (pref) await startGameOnTable(g.key, pref);
   }
   // 2. Restliche bereit-Spiele auf beliebige freie Tische
   let free = freeTableList();
-  for (const g of runReadyGames(run).filter(x => !state.gameUI[x.key]?.table)) { if (!free.length) break; await startGameOnTable(g.key, free.shift()); free = freeTableList(); }
+  for (const g of startableGames()) { if (!free.length) break; if (playerBusy(g)) continue; await startGameOnTable(g.key, free.shift()); free = freeTableList(); }
 }
 async function pollGame(key) {
   try { const { status, body } = await acknowledgeResult({ ...tournamentApiRef(), gameExternalId: state.gameUI[key].external_id }); if (status === 409) { alert("Ergebnis noch nicht erfasst."); return; } completeGame(key, mapAckResult(body, key).res); }
   catch (e) { if (e instanceof CarambusError && e.status === 409) { alert("Ergebnis noch nicht erfasst."); return; } alert("Ergebnis holen: " + errMsg(e)); }
 }
+// Phase 30: Seitenbelegung der laufenden Partien vom Server holen (rein lesend) und swapped
+// danach setzen — der Turnierleiter muss nicht mehr gegen das Scoreboard abgleichen. Still bei
+// jedem Fehler (offline, 404 eines aelteren Servers): dann gilt der Handknopf wie bisher.
+async function syncRunningSides() {
+  if (syncRunningSides.busy || !isLive() || !run || !state.carambusTournament) return;
+  const open = Object.keys(state.gameUI).filter(k => !run.results[k] && state.gameUI[k]?.external_id);
+  if (!open.length) return;
+  syncRunningSides.busy = true;
+  try {
+    const { body } = await runningGames(tournamentApiRef());
+    let changed = false;
+    for (const key of open) {
+      const entry = (body?.games || []).find(e => e.game?.external_id === state.gameUI[key].external_id);
+      const g = run.plan.games.find(x => x.key === key); if (!entry || !g) continue;
+      const sw = swapFromRoles(resolveSlot(run, g.a), resolveSlot(run, g.b), entry.participants);
+      if (sw !== null && sw !== !!state.gameUI[key].swapped) { state.gameUI[key].swapped = sw; changed = true; }
+    }
+    if (changed) { save(); renderGames(); }
+  } catch (_) { /* still — Rueckfall ist der Handknopf */ } finally { syncRunningSides.busy = false; }
+}
+setInterval(syncRunningSides, 20000);
 async function pollAll() { for (const key of Object.keys(state.gameUI)) { if (run.results[key]) continue; try { const { status, body } = await acknowledgeResult({ ...tournamentApiRef(), gameExternalId: state.gameUI[key].external_id }); if (status === 409) continue; completeGame(key, mapAckResult(body, key).res); } catch (_) {} } renderGames(); }
-function mapAck(result) { if (!result) return null; const num = v => v == null ? null : (typeof v === "number" ? v : parseInt(v, 10)); return { a: { balls: num(result.Ergebnis1), innings: num(result.Aufnahmen1), hs: num(result["Höchstserie1"] ?? result.Hoechstserie1) }, b: { balls: num(result.Ergebnis2), innings: num(result.Aufnahmen2), hs: num(result["Höchstserie2"] ?? result.Hoechstserie2) } }; }
+function mapAck(result) { if (!result) return null; const num = v => v == null ? null : (typeof v === "number" ? v : parseInt(v, 10)); return { a: { balls: num(result.Ergebnis1), innings: num(result.Aufnahmen1), hs: num(result["Höchstserie1"] ?? result.Hoechstserie1), b3: num(result["3BErgebnis1"]) }, b: { balls: num(result.Ergebnis2), innings: num(result.Aufnahmen2), hs: num(result["Höchstserie2"] ?? result.Hoechstserie2), b3: num(result["3BErgebnis2"]) } }; }
 
 // ===== Ergebnis-Zuordnung ueber Spieler-Identitaet ========================
 // Carambus liefert seit dem Fix zu Befund 4 zusaetzlich `participants` mit voller
@@ -1956,18 +2759,36 @@ function mapAck(result) { if (!result) return null; const num = v => v == null ?
 // Faellt der Block, greift der alte positionsbasierte Weg samt Tausch-Schalter.
 // Siehe HANDOFF-from-carambus-scoreboard-texte-und-monitor-state.md, Befund 4.
 const normName = s => String(s ?? "").trim().toLowerCase();
+// Identität = DBU-Nummer (Betreiber 20.10.2026): Die cc_id ist nur je Landesverband eindeutig,
+// und Spieler sind teils Mitglied in mehreren Vereinen/Verbänden. Die cc_id zählt nur, wenn eine
+// dbu_nr fehlt.
+// club_id (Carambus-PK aus der Meldeliste) auf Teilnehmer-Ebene, nicht unter player — das
+// Scoreboard zeigt dann das Logo dieses Vereins. Ohne club_id: Player#club wie bisher.
+function startParticipant(role, p, goal) {
+  const part = { role, player: cleanPlayerRef(p), discipline: state.discipline, balls_goal: goal };
+  if (p.club_id != null) part.club_id = p.club_id;
+  return part;
+}
 function samePlayer(planP, apiP) {
   if (!planP || !apiP) return false;
-  if (planP.cc_id != null && apiP.cc_id != null) return String(planP.cc_id) === String(apiP.cc_id);
   if (planP.dbu_nr != null && apiP.dbu_nr != null) return String(planP.dbu_nr) === String(apiP.dbu_nr);
+  if (planP.cc_id != null && apiP.cc_id != null) return String(planP.cc_id) === String(apiP.cc_id);
   // Ohne ID bleibt der Name — bei internationalen Feldern der Regelfall
   // (in Turnier 50000057 hatte 1 von 6 Spielerinnen ueberhaupt eine ba_id).
   return normName(planP.lastname) === normName(apiP.lastname) &&
          normName(planP.firstname) === normName(apiP.firstname);
 }
+// Steht Plan-Spieler B am Tisch auf playera? true/false; null, wenn die Identitaet nicht
+// eindeutig ist (keiner oder beide treffen) — dann bleibt swapped, wie es ist (Phase 30).
+function swapFromRoles(planA, planB, participants) {
+  const pa = (participants || []).find(p => p.role === "playera")?.player;
+  if (!pa) return null;
+  const isA = samePlayer(planA, pa), isB = samePlayer(planB, pa);
+  return isA === isB ? null : isB;
+}
 function sideFromParticipant(p) {
   const num = v => v == null ? null : (typeof v === "number" ? v : parseInt(v, 10));
-  return { balls: num(p.points), innings: num(p.innings), hs: num(p.high_series) };
+  return { balls: num(p.points), innings: num(p.innings), hs: num(p.high_series), b3: num(p.points_3b) };
 }
 // Liefert {res, byIdentity}. byIdentity=true -> der Tausch-Schalter wird NICHT angewandt,
 // die Zuordnung ist dann bereits personenscharf.
@@ -1986,8 +2807,7 @@ function mapAckResult(body, key) {
   return { res: { a: sideFromParticipant(pa), b: sideFromParticipant(pb) }, byIdentity: true };
 }
 
-function completeGame(key, res) {
-  const g = run.plan.games.find(x => x.key === key);
+function pickWinner(g, res) {
   let winner = decideGame(res, state.format.balls_goal, state.format.balls_goal).winner;
   if (!winner) {
     // Gruppenspiel: Remis ok (1:1). Finalrunde sowie eae_pg-R1 (g.decide): Sieger
@@ -1999,6 +2819,11 @@ function completeGame(key, res) {
       winner = (pick === "a" || pick === "b") ? pick : (Math.random() < 0.5 ? "a" : "b");
     }
   }
+  return winner;
+}
+function completeGame(key, res) {
+  const g = run.plan.games.find(x => x.key === key);
+  const winner = pickWinner(g, res);
   state.records.push({ key, res, winner, at: Date.now(), table: state.gameUI[key]?.table ?? null });
   delete state.gameUI[key];
   run = rebuildRun();
@@ -2010,20 +2835,58 @@ function completeGame(key, res) {
   // Anstoss soll nicht auf den Server warten.
   if (isLive()) pushArchive({ silent: true });
 }
+// ===== Ergebnis-Korrektur ===================================================
+// Ein schon übernommenes Ergebnis darf korrigiert werden (Spielzettel weicht vom Scoreboard ab),
+// solange dadurch keine Paarung eines schon gestarteten oder gespielten Spiels anders aussähe.
+// Geprüft wird durch Nachrechnen des ganzen Turniers mit dem korrigierten Ergebnis.
+function correctionConflicts(key, newRecords) {
+  const probe = rebuildRun(newRecords), out = [];
+  const same = (x, y) => (x ? pidOf(x) : null) === (y ? pidOf(y) : null);
+  for (const g of run.plan.games) {
+    if (g.key === key || !(run.results[g.key] || state.gameUI[g.key]?.table)) continue;
+    if (!same(resolveSlot(run, g.a), resolveSlot(probe, g.a)) || !same(resolveSlot(run, g.b), resolveSlot(probe, g.b))) out.push(g);
+  }
+  return out;
+}
+function applyCorrection(key, res, winner) {
+  const old = (state.records || []).find(r => r.key === key); if (!old) return false;
+  const rec = { ...old, res, winner, corrected: [...(old.corrected || []), { at: Date.now(), res: old.res, winner: old.winner }] };
+  const newRecords = state.records.map(r => r.key === key ? rec : r);
+  const conflicts = correctionConflicts(key, newRecords);
+  if (conflicts.length) {
+    alert(`Korrektur nicht möglich: Sie würde die Paarung von Spielen ändern, die schon laufen oder gespielt sind:\n\n${conflicts.map(g => "• " + gameLabelBase(g)).join("\n")}\n\nKorrekturen gehen nur, solange kein Folgespiel auf diesem Ergebnis aufbaut.`);
+    return false;
+  }
+  state.records = newRecords;
+  run = rebuildRun();
+  state.phase = runFinished(run) ? "finished" : "running";
+  save(); renderAll();
+  if (isLive()) pushArchive({ silent: true }); // Archiv idempotent mit dem korrigierten Stand überschreiben
+  return true;
+}
 function openManual(key) {
   const box = document.getElementById("manual-" + cssId(key)); if (!box) return;
   if (box.dataset.open === "1") { box.innerHTML = ""; box.dataset.open = "0"; return; }
   box.dataset.open = "1"; const g = run.plan.games.find(x => x.key === key); const a = resolveSlot(run, g.a), b = resolveSlot(run, g.b);
   const cid = cssId(key);
-  box.innerHTML = `<div class="res-inputs"><span class="lbl">Spieler</span><span class="lbl">Bälle</span><span class="lbl">Aufn.</span><span class="lbl">HS</span></div>
-    <div class="res-inputs"><span>${nameHtml(a, { short: true })}</span><input type="number" id="ra-b-${cid}"><input type="number" id="ra-i-${cid}"><input type="number" id="ra-h-${cid}"></div>
-    <div class="res-inputs"><span>${nameHtml(b, { short: true })}</span><input type="number" id="rb-b-${cid}"><input type="number" id="rb-i-${cid}"><input type="number" id="rb-h-${cid}"></div>
-    <div class="m-actions"><button class="btn" id="save-${cid}">✓ Speichern</button></div>`;
+  // Biathlon: Dreiband-Punkte mit erfassen (letztes Kriterium der Gruppenwertung, DBU GP Kegel § 2.2 Abs. 3d)
+  const bi = !!biathlonVariant(run.plan, g), cls = bi ? "res-inputs b3" : "res-inputs";
+  const b3In = side => bi ? `<input type="number" id="r${side}-3-${cid}" title="Dreiband-Punkte">` : "";
+  box.innerHTML = `<div class="${cls}"><span class="lbl">Spieler</span><span class="lbl">${bi ? "Punkte" : "Bälle"}</span><span class="lbl">Aufn.</span><span class="lbl">HS</span>${bi ? `<span class="lbl">3B-Pkt</span>` : ""}</div>
+    <div class="${cls}"><span>${nameHtml(a, { short: true })}</span><input type="number" id="ra-b-${cid}"><input type="number" id="ra-i-${cid}"><input type="number" id="ra-h-${cid}">${b3In("a")}</div>
+    <div class="${cls}"><span>${nameHtml(b, { short: true })}</span><input type="number" id="rb-b-${cid}"><input type="number" id="rb-i-${cid}"><input type="number" id="rb-h-${cid}">${b3In("b")}</div>
+    <div class="m-actions"><button class="btn" id="save-${cid}">${run.results[key] ? "✓ Korrektur speichern" : "✓ Speichern"}</button></div>`;
+  const prev = run.results[key]?.res;
+  if (prev) { // Korrektur: bisheriges Ergebnis vorbelegen
+    const put = (id, v) => { const el = document.getElementById(id); if (el && v != null) el.value = v; };
+    for (const side of ["a", "b"]) { const r = prev[side] || {}; put(`r${side}-b-${cid}`, r.balls); put(`r${side}-i-${cid}`, r.innings); put(`r${side}-h-${cid}`, r.hs); put(`r${side}-3-${cid}`, r.b3); }
+  }
   const doSave = () => {
     const v = id => { const x = document.getElementById(id)?.value; return x === "" || x == null ? null : parseInt(x, 10); };
     const res = { a: { balls: v(`ra-b-${cid}`), innings: v(`ra-i-${cid}`), hs: v(`ra-h-${cid}`) }, b: { balls: v(`rb-b-${cid}`), innings: v(`rb-i-${cid}`), hs: v(`rb-h-${cid}`) } };
+    if (bi) { res.a.b3 = v(`ra-3-${cid}`); res.b.b3 = v(`rb-3-${cid}`); }
     if (res.a.balls == null || res.b.balls == null) { alert("Beide Ball-Ergebnisse eingeben."); return; }
-    completeGame(key, res);
+    if (prev) applyCorrection(key, res, pickWinner(g, res)); else completeGame(key, res);
   };
   document.getElementById("save-" + cid).addEventListener("click", doSave);
   // Tastatur-Workflow: Enter in einem Feld speichert; erstes Feld autofokussieren.
@@ -2040,9 +2903,10 @@ function renderStandings() {
     <div class="card"><h2>Endplatzierung</h2>
       ${runFinished(run) ? "" : `<div class="alert">Turnier läuft noch — Platzierungen vervollständigen sich mit den Ergebnissen.</div>`}
       <table class="standings-table"><thead><tr><th>Platz</th><th style="text-align:left">Spieler</th><th>Verein</th></tr></thead>
-      <tbody>${rk.map(r => `<tr class="${r.place === 1 ? "q" : ""}"><td class="place">${r.place}</td><td style="text-align:left">${r.player ? nameHtml(r.player) : `<span class="muted">${escapeHtml(r.ref)}</span>`}</td><td>${r.player ? escapeHtml(r.player.club_shortname || "") : ""}</td></tr>`).join("")}</tbody></table>
+      <tbody>${rk.map(r => `<tr class="${r.place === 1 ? "q" : ""}"><td class="place">${r.place}</td><td style="text-align:left">${r.player ? nameHtml(r.player) : `<span class="muted">${escapeHtml(refLabel(r.ref))}</span>`}</td><td>${r.player ? escapeHtml(r.player.club_shortname || "") : ""}</td></tr>`).join("")}</tbody></table>
     </div>
     <div class="card"><h2>Gruppen-Tabellen</h2><div class="groups-grid">${run.plan.groups.map(gr => groupCard(gr.n)).join("") || `<p class="muted">—</p>`}</div></div>
+    ${run.plan.koseed ? `<div class="card"><h2>KO-Setzung</h2>${koSeedHtml()}</div>` : ""}
     ${renderAllGamesList()}
     <div class="card"><h2>Sicherung</h2><div class="toolbar"><button class="btn" id="btnBackup">💾 Sicherung speichern</button><button class="btn secondary" id="btnBackupCopy">📋 Sicherung kopieren</button></div><div class="scheme-hint">Nach jeder Runde sichern. Zurueckspielen auf der Turnier-Uebersicht (← oben links). Wichtig auf iPads: Safari kann den Speicher jederzeit leeren.</div></div>
     <div class="card"><h2>Export</h2><div class="toolbar"><button class="btn" id="btnCsv">📄 Spiele-CSV</button><button class="btn" id="btnRanking">📄 Rangliste (ClubCloud)</button>${isLive() ? `<button class="btn secondary" id="btnArchive">📦 Ergebnisse in Carambus ablegen</button><button class="btn danger" id="btnEnd">🧹 Turnier in Carambus abräumen (Tische frei + löschen)</button>` : ``}</div>${archiveStatusHtml()}<div class="scheme-hint">Endstand und Partien stehen jetzt auch in Carambus auf der Turnierseite — abgelegt wird nach jedem Ergebnis automatisch, der Knopf ist für den Nachschub von Hand. <strong>„Abräumen" löscht auch dieses Archiv</strong> (Turnier + Spiele + Endstand); danach ist die App wieder die einzige Quelle — vorher CSV sichern.</div></div>`;
@@ -2092,11 +2956,11 @@ function csvGameName(g) {
   if (k === "fin") return "Finale";
   const hm = /^hf(\d*)$/.exec(k); if (hm) return "Halbfinale" + (hm[1] ? " " + hm[1] : "");
   const m = /^p<(\d+)-(\d+)>/.exec(k); if (m) return `Platz ${m[1]}/${m[2]}`;
-  return gameLabel(g);
+  return gameLabelBase(g);
 }
 // lfd.nr-Reihenfolge: Runden-gestaffelt (Gruppenrunden 1..n je Gruppe), dann Platzierung
 function csvOrder(g) {
-  if (g.kind === "group") return [g.round || 0, 0, g.group || 0];
+  if (g.kind === "group") return [g.round || 0, 0, g.listPos ?? g.group ?? 0];
   const k = g.key; let p = 50;
   if (/^hf/.test(k)) p = 10; else if (k === "fin") p = 20; else { const m = /^p<(\d+)-/.exec(k); if (m) p = 30 + (+m[1]); }
   return [g.round || 99, 1, p];
@@ -2239,7 +3103,7 @@ function archiveMessage(b) {
   const unTxt = un ? `\n\n${un} Spieler(in) ohne Carambus-Zuordnung — die Zeilen stehen trotzdem im Endstand.` : "";
   return b.durable
     ? `✅ Archiviert.\n\n${head}${unTxt}`
-    : `💾 Gespeichert — noch nicht dauerhaft.\n\n${head}${unTxt}\n\nDer Server raeumt App-Turniere nachts noch ab. Bis Carambus das abstellt, schuetzt nur ein end_date in der Zukunft.`;
+    : `💾 Gespeichert — noch nicht dauerhaft.\n\n${head}${unTxt}\n\nDer Server raeumt App-Turniere nachts ab, sobald der letzte Turniertag (Setup) vorbei ist.`;
 }
 function archiveStatusHtml() {
   const a = state.archive; if (!a) return "";

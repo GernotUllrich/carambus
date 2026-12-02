@@ -60,6 +60,70 @@ optional **`rules`** (benannte Regel-Ausdrücke).
 - `RK` = geordnete Ref-Liste → finale Platzierung (Platz 1 = `RK[0]`).
 - `GK` = Gesamt-Spielzahl (Sanity-Check gegen erzeugte Spiele).
 
+### App-Erweiterungen (nur App, Carambus-Pläne nutzen sie nicht)
+Eingeführt für den DBU Grand Prix Biathlon (Oktober 2026), alle optional:
+- **`RKP`** = Platzziffern parallel zu `RK` (z. B. `[1,2,3,3,5,5,5,5]` — geteilte Plätze).
+  Fehlt sie, gilt Platz = Index + 1.
+- **`needs`** in einem Platzierungsspiel: `{"r8":{…}, "needs":["groups","quali5"]}` — das
+  Spiel wird erst bereit, wenn diese Spiele fertig sind; `"groups"` = alle Gruppenspiele.
+- **`dist: "snake"`** = Gruppeneinteilung in Schlangenlinie nach Setzliste; eine angebrochene
+  letzte Reihe füllt die Gruppen von vorn (große Gruppen vorn).
+- **`biathlon`** = Variante je Phase, `"TB/AU/GZ"` (Teildistanz Dreiband / Aufnahmen Dreiband /
+  Gesamtziel), Schlüssel `g` (Gruppen), `quali`, `8f`, `qf`, `hf`, `fin`. Die App schickt sie
+  pro Spiel an `start_game` (siehe `json-schema.md` §7).
+- Zusammengesetzte Refs dürfen auch Spiel-Refs enthalten (`(g1.rk3 + quali5.rk2).rk1`); der
+  Spieler wird dann mit seiner Gruppenbilanz verglichen.
+
+### DBU Grand Prix Biathlon (`biathlonGpPlan(n)`)
+Erzeugt den Plan erst beim Start aus der Starterzahl (Teilungsliste 4 Billards, 10–32). Regeln
+aus der **DBU-Ausschreibung Grands Prix Kegel** (allgemeiner Teil, V2 vom 10.09.2024), Plan-Schlüssel
+`rank: "dbu-gp"`; die Carambus-Pläne behalten ihre Wertung.
+- **Gruppen im Treppensystem** (§ 2.3 Abs. 1): A→D, D→A, … nach der Setzliste; auch die
+  angebrochene letzte Reihe läuft in ihrer Richtung weiter (`gpGroupSizes`). Bei 28 Startern
+  sind damit A–D die 3er- und E–H die 4er-Gruppen. Mehr als zwei Spieler eines Vereins in einer
+  Gruppe meldet das Setup (§ 2.3 Abs. 2); getauscht wird von Hand.
+- **Wertung in der Gruppe** (§ 2.2 Abs. 2–3): Partiepunkte 2/1/0, dann GD = **eigene ÷
+  gegnerische Punkte**, dann Dreiband-Punkte (`b3`, aus `3BErgebnis1/2` bzw. Handeingabe).
+  Über Gruppen verschiedener Größe Partiepunkte **je Partie** (§ 2.2 Abs. 4).
+- **24–32:** 8 Gruppen. 4er-Gruppe: 1. + 2. weiter; 3er-Gruppe: 1. weiter, 2. vs. 3. in der
+  Quali (10/15/120). 31 Starter = 7×4 + 1×3 (45 Spiele; die Liste nennt 48).
+  **16–23:** 4 Gruppen, Erste + Zweite. **10–15:** 2 Gruppen, 1.–4.
+- **KO-Setzung** (§ 2.3 Abs. 4–5, `koseed` → `ks.rk<n>`): alle Qualifizierten nach Gruppenplatz,
+  Partiepunkten je Partie, GD, bestem Einzel-GD (bestes Punktverhältnis einer Partie),
+  Höchstserie; statt Auslosung der Setzplatz. VF 1–8, 5–4, 3–6, 7–2; HF VF1/VF2, VF3/VF4.
+  Achtelfinale analog 1–16, 8–9, 5–12, 4–13, 3–14, 6–11, 7–10, 2–15 (Entscheidung Betreiber).
+  KO erst nach allen Gruppen- und Quali-Spielen. AF 10/20/120, VF bis Finale 15/30/180.
+- **Einspielzeit** (§ 5.1 Abs. 4): 3 Minuten je Sportler vor jeder Begegnung — Plan-Schlüssel
+  `warmup: 3`, die App schickt `warmup_minutes: 3` an `start_game` (Carambus ab `3e858dbd`; ohne
+  das Feld gilt der Turnier-Wert neuer/bekannter Tisch).
+- **Endstand:** kein Spiel um Platz 3 (§ 2.1 Abs. 2), HF-Verlierer gemeinsam Dritte. VF-Verlierer
+  5–8 nach dem GD ihres Spiels (§ 2.3 Abs. 6), AF-Verlierer 9–16 analog (Ref `(…).gk<n>`). Wer
+  nicht ins KO kam, je Gruppenplatz-Stufe gruppenübergreifend nach Partiepunkten je Partie, GD,
+  Dreiband-Punkten; bei völligem Gleichstand der Setzplatz.
+- **Meldeliste übernehmen** (live): Feld „Carambus-Turnier-Nr.“ + Knopf im Setup →
+  `fetchSeeding({tournamentId, region})`, `teams[].players[]` nach `seeding_position` in
+  Eingangsreihenfolge (`seedingPlayers`). Ersetzt die bisherige Liste; gespielt wird danach als
+  eigenes App-Turnier, **kein** Attach. Globale DBU-Turniere liefert Carambus seit `f92244cb` an
+  jede Region.
+- **Die Meldeliste ist keine Setzliste.** Setzliste = Deutsche Rangliste Biathlon × Meldeliste
+  (`rankSeedList`): Gemeldete mit Rang nach Platzziffer (gleiche Ziffer → Reihenfolge der
+  Rangliste), ohne Rang danach in Meldereihenfolge. Die Rangliste gibt es nur als DBU-PDF ohne
+  DBU-Nummern; der Turnierleiter fügt ihren Text ins Setup ein, verknüpft wird über den Namen
+  (Umlaute/Bindestriche normalisiert, „Max Gabel“ ≠ „Max Gabelmann“). Zweite Stufe nur ohne
+  exakten Treffer: Nachname exakt, jedes Vornamen-Wort mit Editierdistanz ≤ 1 („Detlev“ ↔
+  „Detlef“), nur bei genau einer passenden, nicht schon exakt vergebenen Zeile; solche Treffer
+  meldet die App gesondert zur Prüfung. Die App meldet auch, wer ohne Rang ans Ende kam. Carambus' `player_rankings` hilft hier nicht — das sind die
+  Landesverbands-Ranglisten aus der ClubCloud.
+- **Setzliste beim Turnierstart** (`state.seedSnapshot`): Beim „Turnier erzeugen“ wird die
+  angewandte Setzliste eingefroren — Setzplatz, Name, Verein, Rang (bzw. „ohne Rang“, mit
+  Kennzeichnung der Schreibvariante) und die Gruppe aus der Schlangenlinie. Nie neu berechnet;
+  liegt im Turnierzustand und übersteht damit Sicherung/Wiederherstellung. Anzeige im Reiter
+  „Setup“, solange das Turnier läuft. Der Verein kommt bei der Meldeliste vom Team
+  (`teams[].club`).
+- Test: `node schemes/plan/biathlon-gp.test.mjs` (alle 23 Starterzahlen gegen die Liste,
+  Durchläufe für alle drei Blöcke, Variante je Phase, Meldeliste mit 23 Meldungen,
+  Setzliste aus Rangliste × Meldeliste).
+
 ## Ranking (KRITISCH — bitte gegenchecken)
 
 **Gruppen-Standings** (`g<N>.rk<n>`): pro Spieler über seine Gruppenspiele akkumuliert

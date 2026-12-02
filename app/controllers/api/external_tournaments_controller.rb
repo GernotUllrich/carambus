@@ -40,7 +40,10 @@ module Api
       if params[:tournament_id].present?
         tournament = Tournament.find_by(id: params[:tournament_id])
         return render json: {error: "Tournament not found"}, status: :not_found if tournament.nil?
-        if tournament.region_id != region.id
+        # Globale Turniere (DBU, global_context) gehoeren jeder Region — der Sync verteilt sie
+        # an alle. Ein App-Turnier eines Landesverbands uebernimmt so z.B. die Meldeliste eines
+        # DBU Grand Prix (2026-10-06).
+        if tournament.region_id != region.id && !tournament.global_context
           return render json: {error: "Region mismatch"}, status: :unprocessable_entity
         end
         tournament_cc = tournament.tournament_cc
@@ -362,11 +365,13 @@ module Api
     # Idempotent via external_id (region-scoped). Erzeugt einen schlanken TournamentMonitor.
     #
     # Body: { region:{shortname}, location:{id|cc_id}(optional), title, discipline:{name}(optional),
-    #         external_id }
+    #         external_id, end_date(optional) }
+    #   end_date: letzter Turniertag "YYYY-MM-DD" (= Tagesende) oder ISO-Zeitpunkt; bis dahin gibt
+    #   der Mitternachtslauf die Tische nicht frei. Auch beim idempotenten 2. Aufruf nachreichbar.
     # Response (201 / 200 idempotent): carambus.tournament/v1
-    #   { schema, region:{shortname}, tournament:{ id, external_id, tournament_monitor_id, title, location_id } }
+    #   { schema, region:{shortname}, tournament:{ id, external_id, tournament_monitor_id, title, location_id, end_date } }
     #
-    # Errors: 401 (Auth) / 404 (Region) / 422 (external_id fehlt, RecordInvalid)
+    # Errors: 401 (Auth) / 404 (Region) / 422 (external_id fehlt, end_date ungueltig, RecordInvalid)
     def tournament
       payload = tournament_params.to_h.deep_symbolize_keys
       region = Region.find_by!(shortname: payload.dig(:region, :shortname).to_s.upcase)
@@ -382,7 +387,8 @@ module Api
           external_id: t.external_id,
           tournament_monitor_id: t.tournament_monitor&.id,
           title: t.title,
-          location_id: t.location_id
+          location_id: t.location_id,
+          end_date: t.end_date&.iso8601
         }
       }, status: result.created? ? :created : :ok
     rescue ActiveRecord::RecordNotFound => e
@@ -399,10 +405,13 @@ module Api
     # + bindet den TableMonitor an den TournamentMonitor + nimmt den Tisch in data["table_ids"] auf.
     # lock=false kehrt das um (einfache Teil-Freigabe).
     #
-    # Body: { region:{shortname}, tournament_id | tournament:{external_id}, table:{id|name}, lock(default true) }
+    # Body: { region:{shortname}, tournament_id | tournament:{external_id}, table:{id|name}, lock(default true),
+    #         force(optional, nur lock=false) }
     # Response (200): { table_id, locked_for_tournament, table_monitor_id }
     #
     # Errors: 401 (Auth) / 404 (Region) / 422 (Tournament/Table not found, Konflikt, kein Monitor)
+    #         409 table_in_use (Phase 28-02): lock=false auf einen Tisch, dessen App-Ergebnis noch nicht
+    #             abgeholt ist — nichts geaendert; force: true umgeht das
     def lock_table
       payload = lock_table_params.to_h.deep_symbolize_keys
       region = Region.find_by!(shortname: payload.dig(:region, :shortname).to_s.upcase)
@@ -423,6 +432,10 @@ module Api
       render json: {error: "Table not found: #{e.identifier}"}, status: :unprocessable_entity
     rescue ExternalTournament::TableLocker::TableConflictError => e
       render json: {error: "Table already in use: #{e.identifier}"}, status: :unprocessable_entity
+    rescue ExternalTournament::TableLocker::TableInUseError => e
+      game_data = e.game&.data.is_a?(Hash) ? e.game.data : {}
+      render json: {error: "table_in_use", game: {id: e.game&.id, external_id: game_data["external_id"]}, detail: e.detail},
+        status: :conflict
     rescue ExternalTournament::TableLocker::TableMonitorNotFoundError => e
       render json: {error: "TableMonitor not found for #{e.identifier}"}, status: :unprocessable_entity
     rescue ActiveRecord::RecordInvalid => e
@@ -521,6 +534,86 @@ module Api
       render json: {error: "TableMonitor not found for #{e.identifier}"}, status: :unprocessable_entity
     rescue ExternalTournament::AcknowledgeResultProcessor::NotReadyError => e
       render json: {error: e.message, state: e.state}, status: :conflict
+    end
+
+    # GET /api/external_tournament/running_games?region=NBV&tournament_id=… | tournament_external_id=…
+    #
+    # Phase 30-01: Aktuelle Seitenbelegung der laufenden App-Spiele. Das Ausstossen am Tisch
+    # (switch_players) tauscht die Rollen persistent; die App gleicht damit ihre Laufend-Anzeige ab,
+    # statt dass der Turnierleiter von Hand tauscht. Rein lesend — kein Release, keine Quittung.
+    #
+    # Response (200): carambus.running_games/v1
+    #   { schema, region:{shortname}, games:[ { game:{id, external_id}, table:{id,name}|null, state,
+    #     participants:[ { role, player:{...} } ] } ] }
+    #
+    # Errors: 401 (Auth) / 404 (Region) / 422 (Tournament not found)
+    def running_games
+      region = Region.find_by!(shortname: params[:region].to_s.upcase)
+      entries = ExternalTournament::RunningGamesQuery.new(region: region,
+        tournament_id: params[:tournament_id], tournament_external_id: params[:tournament_external_id]).call
+
+      render json: {
+        schema: "carambus.running_games/v1",
+        region: {shortname: region.shortname},
+        games: entries.map do |e|
+          {
+            game: {id: e.game.id, external_id: (e.game.data.is_a?(Hash) ? e.game.data["external_id"] : nil)},
+            table: e.table ? {id: e.table.id, name: e.table.name} : nil,
+            state: e.table_monitor.state,
+            participants: %w[playera playerb].filter_map do |role|
+              gp = e.participations.find { |p| p.role == role }
+              gp && {role: role, player: gp.player ? serialize_roster_player(gp.player) : nil}
+            end
+          }
+        end
+      }, status: :ok
+    rescue ActiveRecord::RecordNotFound => e
+      render json: {error: e.message}, status: :not_found
+    rescue ExternalTournament::RunningGamesQuery::TournamentNotFoundError
+      render json: {error: "Tournament not found"}, status: :unprocessable_entity
+    end
+
+    # POST /api/external_tournament/cancel_game
+    #
+    # Phase 28-01: Ein versehentlich angesetztes Spiel zuruecknehmen. Gibt den Tisch frei
+    # UND haelt ihn am Turnier gebunden (reset_table_monitor allein wuerde ihn loesen — der
+    # naechste start_game liefe dann in TableNotBoundError).
+    #
+    # Body: { region:{shortname}, tournament_id | tournament:{external_id},
+    #         game:{external_id}, force(default false) }
+    # Response (200): carambus.game_cancel/v1 — mit `still_bound`, dem einzigen Wert, an dem
+    #   die App erkennt, ob der Tisch wieder am Turnier haengt.
+    #
+    # Errors: 401 (Auth) / 404 (Region) / 422 (Tournament/Game/TableMonitor nicht gefunden)
+    #         409 (scoring_recorded — auf dem Tisch wurde schon gespielt)
+    def cancel_game
+      payload = cancel_game_params.to_h.deep_symbolize_keys
+      region = Region.find_by!(shortname: payload.dig(:region, :shortname).to_s.upcase)
+
+      result = ExternalTournament::CancelGameProcessor.new(region: region, payload: payload).call
+      t = result.tournament
+      tbl = result.table
+
+      render json: {
+        schema: "carambus.game_cancel/v1",
+        region: {shortname: region.shortname},
+        tournament: {id: t.id, external_id: t.external_id},
+        game: {external_id: result.game_external_id, deleted: true},
+        table: tbl ? {id: tbl.id, name: tbl.name} : nil,
+        table_monitor_id: result.table_monitor&.id,
+        state: result.state,
+        still_bound: result.still_bound
+      }, status: :ok
+    rescue ActiveRecord::RecordNotFound => e
+      render json: {error: e.message}, status: :not_found
+    rescue ExternalTournament::CancelGameProcessor::TournamentNotFoundError
+      render json: {error: "Tournament not found"}, status: :unprocessable_entity
+    rescue ExternalTournament::CancelGameProcessor::GameNotFoundError => e
+      render json: {error: "Game not found: #{e.identifier}"}, status: :unprocessable_entity
+    rescue ExternalTournament::CancelGameProcessor::TableMonitorNotFoundError => e
+      render json: {error: "TableMonitor not found for #{e.identifier}"}, status: :unprocessable_entity
+    rescue ExternalTournament::CancelGameProcessor::ScoringRecordedError => e
+      render json: {error: "scoring_recorded", state: e.state, detail: e.detail}, status: :conflict
     end
 
     # POST /api/external_tournament/end_tournament
@@ -909,7 +1002,7 @@ module Api
     # Plan 17-02: Strong-Parameters fuer POST tournament (Lokal-Turnier-Anlage).
     def tournament_params
       params.permit(
-        :schema, :title, :external_id,
+        :schema, :title, :external_id, :end_date,
         region: [:shortname],
         location: [:id, :cc_id],
         discipline: [:name]
@@ -919,7 +1012,7 @@ module Api
     # Plan 17-02: Strong-Parameters fuer POST lock_table.
     def lock_table_params
       params.permit(
-        :schema, :tournament_id, :lock,
+        :schema, :tournament_id, :lock, :force,
         region: [:shortname],
         tournament: [:external_id],
         table: [:id, :name]
@@ -931,12 +1024,14 @@ module Api
       params.permit(
         :schema, :tournament_id, :external_id, :free_game_form,
         :innings_goal, :sets_to_play, :sets_to_win, :timeouts, :timeout,
-        :kickoff_switches_with, :allow_follow_up, :allow_overflow, :initial_red_balls,
+        :kickoff_switches_with, :allow_follow_up, :allow_overflow, :initial_red_balls, :round_no, :warmup_minutes,
         region: [:shortname],
         tournament: [:external_id],
         table: [:id, :name],
+        # Biathlon: Dreiband-Teildistanz und -Aufnahmebegrenzung; Gesamtziel = balls_goal.
+        biathlon: [:balls_goal_3b, :innings_goal_3b],
         participants: [
-          :role, :discipline, :balls_goal,
+          :role, :discipline, :balls_goal, :club_id,
           {player: [:cc_id, :firstname, :lastname, :dbu_nr, :club_cc_id]}
         ]
       )
@@ -946,6 +1041,16 @@ module Api
     def acknowledge_result_params
       params.permit(
         :schema, :tournament_id,
+        region: [:shortname],
+        tournament: [:external_id],
+        game: [:external_id]
+      )
+    end
+
+    # Phase 28-01: Strong-Parameters fuer POST cancel_game (force = Vorbedingung uebergehen).
+    def cancel_game_params
+      params.permit(
+        :schema, :tournament_id, :force,
         region: [:shortname],
         tournament: [:external_id],
         game: [:external_id]
@@ -1137,7 +1242,9 @@ module Api
           points: ba["Ergebnis#{n}"],
           innings: ba["Aufnahmen#{n}"],
           high_series: ba["Höchstserie#{n}"],
-          sets: ba["Sets#{n}"]
+          sets: ba["Sets#{n}"],
+          # Biathlon: Dreiband-Punkte vor ×6 (GP-Wertung § 2.2 Abs. 3d); sonst nil
+          points_3b: ba["3BErgebnis#{n}"]
         }
       end
     end
@@ -1287,7 +1394,9 @@ module Api
       {
         seeding_position: team[:seeding_position],
         name: league_team&.name || first_player.fl_name,
-        club: serialize_club(league_team_club(team) || first_player.clubs.first),
+        # Plan 29-01 Task 3: Verein der Meldeliste (seeding.data["club_id"], Scraper) vor
+        # Player#club; vorher `clubs.first` = ein beliebiger Verein des Spielers.
+        club: serialize_club(league_team_club(team) || seeding_club(team[:seedings].first) || first_player.club),
         players: team[:seedings].map.with_index(1) { |s, idx| serialize_player(s, idx) }
       }
     end
@@ -1300,7 +1409,17 @@ module Api
 
     def serialize_club(club)
       return nil unless club
-      {cc_id: club.cc_id, shortname: club.shortname}
+      # id = Carambus-PK, bundesweit eindeutig — die App schickt ihn als participants[].club_id
+      # an start_game zurueck (cc_id ist nur je Region eindeutig).
+      {id: club.id, cc_id: club.cc_id, shortname: club.shortname}
+    end
+
+    # Verein, fuer den der Spieler in der (DBU-)Meldeliste steht — vom Scraper am Seeding
+    # vermerkt (Plan 29-01 Task 2). Fehlt er, nil.
+    def seeding_club(seeding)
+      data = seeding&.data
+      club_id = data["club_id"] if data.is_a?(Hash)
+      club_id.present? ? Club.find_by(id: club_id) : nil
     end
 
     def serialize_player(seeding, position_in_team)
@@ -1312,7 +1431,8 @@ module Api
         lastname: player.lastname,
         cc_id: player.cc_id,
         dbu_nr: player.dbu_nr&.to_s,
-        nationality: player.try(:nationality) || "DE"
+        nationality: player.try(:nationality) || "DE",
+        club: serialize_club(seeding_club(seeding) || player.club)
       }
     end
   end

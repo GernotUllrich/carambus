@@ -65,6 +65,30 @@ class Tournament::PublicCcScraperTest < ActiveSupport::TestCase
   end
 
   # ---------------------------------------------------------------------------
+  # Datum-Zelle der Detailseite (2026-10-06): die ClubCloud schreibt dort inzwischen
+  # "Turnierbeginn am …" statt "Spielbeginn am …". Der Parser warf daraufhin NoMethodError,
+  # der Scrape brach VOR der Meldeliste ab — Tournament[18927] blieb bei 5 von 19 Meldungen.
+  # ---------------------------------------------------------------------------
+
+  test "parse_start_time liest Turnierbeginn (heutiges Format)" do
+    html = "<strong>17.10.2026 - 18.10.2026</strong><br><i>(Turnierbeginn am 17.10.2026 um 08:30 Uhr)</i>"
+
+    assert_equal Time.zone.parse("17.10.2026 08:30"), Tournament::PublicCcScraper.parse_start_time(html)
+  end
+
+  test "parse_start_time liest weiterhin Spielbeginn (bisheriges Format)" do
+    html = "<strong>29.11.2025</strong><br><i>(Spielbeginn am 29.11.2025 um 11:00 Uhr)</i>"
+
+    assert_equal Time.zone.parse("29.11.2025 11:00"), Tournament::PublicCcScraper.parse_start_time(html)
+  end
+
+  test "parse_start_time faellt ohne Uhrzeit auf den ersten Tag zurueck statt zu werfen" do
+    assert_equal Time.zone.parse("17.10.2026"),
+      Tournament::PublicCcScraper.parse_start_time("<strong>17.10.2026 - 18.10.2026</strong>")
+    assert_nil Tournament::PublicCcScraper.parse_start_time("<strong>tba</strong>")
+  end
+
+  # ---------------------------------------------------------------------------
   # Integration: service executes successfully with WebMock stubs
   # ---------------------------------------------------------------------------
 
@@ -84,6 +108,34 @@ class Tournament::PublicCcScraperTest < ActiveSupport::TestCase
 
     # source_url was set by the service
     assert @tournament.reload.source_url.present?
+  end
+
+  # Plan 29-01 Task 2: der Verein der Meldeliste wird am Seeding vermerkt.
+  test "remember_registration_club vermerkt den Meldelisten-Verein, behaelt andere data-Werte" do
+    seeding = Seeding.create!(tournament: @tournament, player: players(:jaspers), position: 1,
+      data: {"result" => {"x" => 1}})
+    scraper = Tournament::PublicCcScraper.new(tournament: @tournament)
+
+    scraper.send(:remember_registration_club, seeding, clubs(:club_bochum))
+
+    seeding.reload
+    assert_equal clubs(:club_bochum).id, seeding.data["club_id"]
+    assert_equal({"x" => 1}, seeding.data["result"], "andere data-Werte bleiben")
+  end
+
+  test "remember_registration_club: ohne Verein und bei gleichem Verein keine Aenderung" do
+    seeding = Seeding.create!(tournament: @tournament, player: players(:jaspers), position: 1,
+      data: {"club_id" => clubs(:bcw).id})
+    scraper = Tournament::PublicCcScraper.new(tournament: @tournament)
+    before = seeding.reload.updated_at
+
+    travel 1.minute do
+      scraper.send(:remember_registration_club, seeding, nil)
+      scraper.send(:remember_registration_club, seeding, clubs(:bcw))
+    end
+
+    assert_equal before.to_i, seeding.reload.updated_at.to_i, "kein Schreiben ohne Aenderung (keine leere Version)"
+    assert_equal clubs(:bcw).id, seeding.data["club_id"]
   end
 
   private

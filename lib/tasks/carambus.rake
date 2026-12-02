@@ -309,6 +309,88 @@ namespace :carambus do
     (1..10).each.map { |i| Version.update_from_carambus_api }
   end
 
+  # Redelivery bestehender Records an Local-Server, deren Versionen weggeschnitten wurden.
+  #
+  # WOZU: Local-Server holen Aenderungen ausschliesslich als PaperTrail-Versionen ab
+  # (Version.update_from_carambus_api). Wird die versions-Tabelle der Authority gestutzt — das
+  # Idiom `Version.where("id < last").delete_all` steckt in scenarios.rake — sind alle Aenderungen
+  # unterhalb des Schnitts fuer jeden Server verloren, dessen Cursor noch darunter stand. Die
+  # Records SELBST sind auf der Authority intakt; es fehlt nur das Transportmittel. Ein
+  # Re-Scrape hilft nicht: er aendert nichts und erzeugt darum auch keine Version.
+  #
+  # Belegter Fall (2026-09-02): BC Wedel, Saison 2026/2027 — 21 Mitgliedschaften auf der
+  # Authority, aber nur eine mit ueberlebender Version. Auf carambus_phat stand am Scoreboard
+  # genau dieser eine Spieler.
+  desc "PaperTrail-Versionen bestehender Records neu ausspielen (Redelivery an Local-Server). " \
+       "Aufruf: rake 'carambus:reemit_versions[SeasonParticipation,499569,499570]'. " \
+       "Read-only Preview per Default; ARMED=1 zum Schreiben."
+  task :reemit_versions, [:model] => :environment do |_t, args|
+    # Guards wie in region_taggings:fix_international_organizer_context — ohne Authority und ohne
+    # aktives PaperTrail entstehen keine Versionen, der Task waere ein stiller No-op.
+    raise "Abbruch: Task nur auf der Authority ausführen (Carambus.config.carambus_api_url muss leer sein)" if ApplicationRecord.local_server?
+    unless PaperTrail.enabled? && PaperTrail.request.enabled?
+      raise "Abbruch: PaperTrail ist deaktiviert — ohne neue Versionen erreicht die Redelivery keinen Local-Server"
+    end
+
+    klass = args[:model].to_s.safe_constantize
+    raise "Abbruch: unbekanntes Model #{args[:model].inspect}" unless klass.respond_to?(:column_names)
+
+    ids = args.extras.map(&:to_i).uniq
+    raise "Abbruch: keine ids — Aufruf: rake 'carambus:reemit_versions[#{klass.name},<id>,<id>,...]'" if ids.empty?
+
+    records = klass.where(id: ids).order(:id).to_a
+    fehlend = ids - records.map(&:id)
+
+    # Die Reihenfolge hier IST die Apply-Reihenfolge auf dem Local-Server (aufsteigende version.id).
+    # Fehlt dort der Spieler, scheitert das Anlegen seiner Mitgliedschaft an der belongs_to-
+    # Validierung — deshalb gehen die referenzierten Player den Mitgliedschaften voran.
+    queue = if klass == SeasonParticipation
+      Player.where(id: records.map(&:player_id)).order(:id).to_a + records
+    else
+      records
+    end
+
+    armed = ENV["ARMED"] == "1"
+    puts "== carambus:reemit_versions — #{armed ? "ARMED (schreibt Versionen)" : "DRY-RUN (read-only)"} =="
+    puts "angefordert: #{klass.name}, #{ids.size} id(s)"
+    puts "NICHT gefunden (uebersprungen): #{fehlend.join(", ")}" if fehlend.any?
+    queue.each { |rec| puts "  #{rec.class.name}[#{rec.id}] bestehende Versionen=#{rec.versions.count}" }
+
+    unless armed
+      puts "DRY-RUN: nichts geschrieben. ARMED=1 spielt #{queue.size} Version(en) aus."
+      next
+    end
+
+    emitted = []
+    queue.each do |rec|
+      # paper_trail.update_columns statt save_with_version: letzteres erzeugt bei unveraenderten
+      # Records ein LEERES object_changes, woraus der Client ein `update_columns({})` baut — auf
+      # jedem Server, der den Record schon hat, ein ArgumentError im Sync-Log. Der frische
+      # Zeitstempel ist der einzige Datenunterschied und liefert zugleich ein nicht-leeres
+      # object_changes. Ein blosses `touch` scheidet aus: das :unless-Gate in LocalProtector
+      # schluckt reine updated_at-Aenderungen.
+      version = rec.paper_trail.update_columns("updated_at" => Time.current)
+      if version.nil? || version.errors.any?
+        puts "  !! keine Version für #{rec.class.name}[#{rec.id}]: #{version&.errors&.full_messages&.join("; ")}"
+        next
+      end
+      # update_columns umgeht den after_save-Hook RegionTaggable#update_version_region_data. Ohne
+      # das Nachziehen bliebe region_id NULL — die Version ginge dann an ALLE Server statt an die
+      # der Region.
+      if rec.respond_to?(:region_id) && rec.respond_to?(:global_context)
+        version.update_columns(region_id: rec.region_id, global_context: rec.global_context)
+      end
+      emitted << version.id
+    end
+
+    if emitted.any?
+      puts "geschrieben: #{emitted.size} Version(en), ids #{emitted.min}..#{emitted.max}"
+      puts "Local-Server holen sie beim nächsten carambus:retrieve_updates ab."
+    else
+      puts "keine Version geschrieben"
+    end
+  end
+
   desc "Init Disciplines"
   task init_disciplines: :environment do
     TABLE_KIND_DISCIPLINE_NAMES.each do |tk_name, v|
@@ -721,6 +803,14 @@ namespace :carambus do
     only_regions = ENV["REGIONS"].to_s.split(",").map(&:strip).reject(&:empty?)
     only_seasons = ENV["SEASONS"].to_s.split(",").map(&:strip).reject(&:empty?)
 
+    # Fehlersichtbarkeit (Plan 54-01). Die Rangliste ist eine Jahresabschlussrangliste und
+    # wird daher einmal pro Saisonende gebaut -- ein stiller Fehlschlag wiederholt sich nie
+    # und faellt deshalb nie auf. Das Ergebnis bestimmt ueber PlayerClassCalculator
+    # (STO-BTK 1.4.4) die Spielklassen der Folgesaison. Fehler werden gezaehlt, benannt und
+    # ueber den Exit-Code gemeldet.
+    errors = []
+    written = 0
+
     Season.order(id: :asc).each do |season|
       next if only_seasons.any? && only_seasons.exclude?(season.name)
 
@@ -786,7 +876,12 @@ namespace :carambus do
               end
             end
           rescue => e
-            e
+            # Bewusst weiterlaufen: ein defektes Turnier darf den Saisonabschluss nicht kippen.
+            # Aber es muss benannt werden -- vorher stand hier `e`, der Fehler war damit ein
+            # Rueckgabewert und der Task endete mit Exit-Code 0.
+            errors << "#{season.name} / #{region.shortname} / #{discipline.name} / " \
+                      "Turnier #{tournament.id}: #{e.class}: #{e.message}"
+            warn "FEHLER #{errors.last}"
           end
           players.keys.select do |player_id|
             values = players[player_id]
@@ -804,8 +899,26 @@ namespace :carambus do
               discipline_id: discipline.id
             }
             values = players[player_id]
+
+            # Plan 55-01: Ranglisten einer DACHORGANISATION (heute DBU) sind ueberregional --
+            # an einer Deutschen Meisterschaft treten Spieler aus allen Regionen an. Ihre
+            # Versionen muessen `global_context = true` tragen, sonst liefert der Sync-Filter
+            # (`region_id IS NULL OR region_id = ? OR global_context = TRUE`) sie nur an eine
+            # Instanz mit Kontext DBU -- und die gibt es nicht.
+            #
+            # Der Stempel gehoert HIERHER, weil local_protector.rb den Wert UNVERAENDERT aus der
+            # Spalte in die Version uebernimmt. Genau dieses Vergessen ist belegt:
+            # region_taggings.rake:438 -- "Seit 2025 setzte niemand mehr global_context fuer neue
+            # DBU-Veranstaltungen".
+            #
+            # NICHT in `args`: das ist der Suchschluessel (Zeile oben). Ein Stempel darin wuerde
+            # bestehende Zeilen mit `false` nicht mehr finden und Dubletten anlegen. Beim Create
+            # wird er dagegen mitgegeben, damit eine neue Zeile nicht erst falsch entsteht und
+            # eine zweite Version zur Korrektur braucht.
+            global_ranking = Region::SHORTNAMES_ROOF_ORGANIZATION.include?(region.shortname)
+
             player_ranking = PlayerRanking.where(args).first
-            player_ranking ||= PlayerRanking.create(args)
+            player_ranking ||= PlayerRanking.create(args.merge(global_context: global_ranking))
             data = player_ranking.remarks
             data["result"] = values
             attributes = {}
@@ -816,13 +929,18 @@ namespace :carambus do
             attributes[:remarks] = data
             attributes[:rank] = ix + 1
             attributes[:gd] = attributes[:balls].to_f / attributes[:innings].to_f if attributes[:innings].present?
+            attributes[:global_context] = global_ranking
             player_ranking.update(attributes)
+            written += 1
           end
         end
       end
     end
-  rescue => e
-    e
+
+    # Kein aeusserer `rescue => e; e` mehr: ein Fehler, der die Schleifen selbst trifft, darf
+    # nicht als Erfolg aussehen -- er bricht den Task jetzt ab.
+    puts "update_ranking_tables: #{written} Ranglisten-Zeilen geschrieben, #{errors.size} Fehler"
+    abort("update_ranking_tables: #{errors.size} Fehler (siehe FEHLER-Zeilen oben)") if errors.any?
   end
 
   desc "generate locations"

@@ -45,7 +45,6 @@ class Club < ApplicationRecord
   has_many :locations, through: :club_locations
   has_many :organized_tournaments, as: :organizer, class_name: "Tournament", dependent: :destroy
   has_many :league_teams
-  has_many :admins, -> { where(role: :club_admin) }, class_name: 'User'
 
   attr_accessor :season_id
 
@@ -86,6 +85,12 @@ class Club < ApplicationRecord
     "Status" => "clubs.status",
     "Founded" => "clubs.founded",
   }.freeze
+  # Der DBU-Platzhalterverein „vereinslos“ (global, DBU-Region, kein cc_id). Er ist kein
+  # echter Verein: Player#club zieht ihm jeden echten Verein derselben Saison vor.
+  def vereinslos?
+    shortname.to_s.strip.casecmp?("vereinslos")
+  end
+
   # Searchable concern provides search_hash, we only need to define the specifics
   
   def self.text_search_sql
@@ -164,15 +169,19 @@ class Club < ApplicationRecord
     updated_at
   ].freeze
 
+  # Gibt die abgebrochenen Regionen zurück: {"BVW" => #<ClubCloudPublicClient::Error …>, …} (leer = alles ok).
   def self.scrape_clubs(season, opts = {})
+    failures = {}
     (Region::SHORTNAMES_CARAMBUS_USERS + Region::SHORTNAMES_OTHERS #+ ["BBV"]
     ).each do |shortname|
-      Region.find_by_shortname(shortname).scrape_clubs(season, opts)
+      result = Region.find_by_shortname(shortname).scrape_clubs(season, opts)
+      failures[shortname] = result if result.is_a?(Exception)
     end
 
     # fix title
     Player.where(type: nil).where("title ~ 'Herr.'").all.each { |p| p.update(title: "Herr") }
     Player.where(type: nil).where("title ~ 'Frau.'").all.each { |p| p.update(title: "Frau") }
+    failures
   end
 
   # Aus welcher ClubCloud werden die Vereinsdaten (inkl. Roster → SeasonParticipations) gezogen?
@@ -191,36 +200,24 @@ class Club < ApplicationRecord
     end
   end
 
+  # `ref` ist die Vereins-ID der CC (cbdet.php a=…). Seit spätestens 2026-11-10 liefern die alten
+  # GET-Seiten verein-details/-mitglieder HTTP 410; Abruf per POST über ClubCloudPublicClient.
   def scrape_club(season, ref = nil, url = nil, opts = {})
+    region_ = cc_source_region
+    url ||= region_.public_cc_url_base
+    client = opts[:client] || ClubCloudPublicClient.new(base_url: url, fed_id: region_.cc_id).tap { |c| c.budget = opts[:post_budget] }
     if ref.blank?
-      region_ = cc_source_region
-      url ||= region_.public_cc_url_base
-      clubs_url = "#{url}verein-details.php?eps=100000"
-      uri = URI(clubs_url)
-      html_clubs = Net::HTTP.get(uri)
-      doc_clubs = Nokogiri::HTML(html_clubs)
-      club_table = doc_clubs.css("article table.silver")[1]
-      clubs = club_table.css("a")
-      found = false
-      clubs.each do |club_a|
-        ref = club_a.attributes["href"].value
-        next unless synonyms.split("\n").include?(club_a.text.strip)
-
-        params = ref.split("p=")[1].split("|")
-        self.cc_id = params[3].to_i
-        found = true
-        break
-      end
-      unless found
+      hit = client.clubs.find { |_cc_id, club_shortname| synonyms.split("\n").include?(club_shortname) }
+      unless hit
         msg = "===== scrape ===== ERROR Scraping Club #{name}[#{id}] failed - Naming problem?"
         Rails.logger.info msg
         return msg
       end
+      self.cc_id = hit[0]
+      ref = hit[0]
     end
-    Rails.logger.info "===== scrape ===== Scraping #{url.to_s + ref.to_s}"
-    uri = URI(url.to_s + ref.to_s)
-    html_club = Net::HTTP.get(uri)
-    doc_club = Nokogiri::HTML(html_club)
+    Rails.logger.info "===== scrape ===== Scraping #{client.url_for("cbdet.php", a: ref)} (POST)"
+    doc_club = opts[:club_doc] || client.club_doc(ref)
     doc_club.css("aside table.silver tr").each do |line|
       key = line.css("td:nth-child(1)").text.strip
       case key
@@ -240,7 +237,7 @@ class Club < ApplicationRecord
         self.homepage = line.css("td:nth-child(2)").text.strip if line.css("td:nth-child(2)").inner_html.present?
       when "Gründungsjahr"
         self.founded = line.css("td:nth-child(2)").text.strip if line.css("td:nth-child(2)").text.present?
-      when "DBU Eintritt"
+      when "DBU Eintritt", "DBU-Eintritt"
         self.dbu_entry = line.css("td:nth-child(2)").text.strip if line.css("td:nth-child(2)").text.strip.present?
       when "Mitgliedsbeitrag"
         self.priceinfo = line.css("td:nth-child(2)").inner_html if line.css("td:nth-child(2)").inner_html.present?
@@ -254,21 +251,19 @@ class Club < ApplicationRecord
     # scrape players
     return unless opts[:player_details].present?
 
+    # cbmemdet.php zeigt nur die AKTUELLEN Mitglieder (die alte Seite war nach Saison abfragbar). Für eine
+    # andere Saison würden sonst heutige Mitglieder als deren Teilnehmer eingetragen.
+    if season != Season.current_season
+      Rails.logger.info "===== scrape ===== Spieler #{name}[#{id}]: nur für die laufende Saison abrufbar — #{season&.name} übersprungen"
+      return
+    end
+
     player_ids_ok = []
     player_ids = season_participations.where(season: season).map(&:player_id)
-    players_url = (url.to_s + ref.to_s).gsub("details", "mitglieder")
-    u, p = players_url.split("p=")
-    params = p.split("|")
-    params[2] = season&.name
-    params[8] = params[7]
-    params[7] = params[6]
-    params[6] = params[5]
-    params[5] = ""
-    players_url = "#{u}p=#{params.join("|")}"
-    uri = URI(players_url)
-    html_players = Net::HTTP.get(uri)
-    doc_players = Nokogiri::HTML(html_players)
-    if doc_players.present? && doc_players.css("aside table.silver")[1].present?
+    players_url = client.url_for("cbmemdet.php", a: ref)
+    doc_players = client.members_doc(ref)
+    members = ClubCloudPublicClient.members(doc_players)
+    if members.any?
       # Change-Gate (Phase 23, Roster): unveränderte Mitgliederliste → teure pro-Spieler-Deep-Fetches
       # überspringen. Content aus der BEREITS gefetchten mitglieder-Seite (fetch-frei). Club-Stammdaten
       # (oben, save!) werden immer aktualisiert; nur die Spieler-Lawine ist gegatet. commit erst NACH
@@ -281,25 +276,26 @@ class Club < ApplicationRecord
                           "unverändert — Spieler-Deep übersprungen"
         return
       end
-      opts[:gate_stats][:deep] += 1 if opts[:gate_stats]
-      player_urls = doc_players.css("aside table.silver")[1].css("a.cc_bluelink")
-      player_urls.each do |pl_url_cc|
-        purl = pl_url_cc["href"]
-        name_ = pl_url_cc.text.strip
-        purl_params = purl.split("p=")[1].split("|")
-        cc_id = purl_params[5].to_i
-        player_url = url + purl
-        uri = URI(player_url)
-        html_url = Net::HTTP.get(uri)
-        doc_purl = Nokogiri::HTML(html_url)
-        dbu_nr = nil
-        full_name = doc_purl.css("article section table tr.even a.cc_bluelink")[0].text
-        lastname, firstname = full_name.split(",").map(&:strip)
-        doc_purl.css("aside table tr").each do |tr|
-          if tr.css("td")[0].text.strip == "DBU-Nr." # && opts[:called_from_portal]
-            dbu_nr = tr.css("td")[1].text.strip.to_i
-          end
+      # POST-Budget je Lauf (die CC sperrt die IP nach ~400 Anfragen); abgezogen wird im Client je POST.
+      # Ein Verein wird ganz oder gar nicht gelesen: reicht der Rest nicht für alle Spieler, bleibt sein
+      # Fingerprint stale → nächster Lauf.
+      if (budget = opts[:post_budget])
+        if members.size > budget[:left]
+          budget[:deferred] += 1
+          Rails.logger.info "===== scrape ===== Spieler-Budget #{name}[#{id}]: #{members.size} Mitglieder > Rest " \
+                            "#{budget[:left]} — auf den nächsten Lauf verschoben"
+          return
         end
+      end
+      opts[:gate_stats][:deep] += 1 if opts[:gate_stats]
+      members.each do |member|
+        # Liste: "Nachname, Vorname" + Pass-Nr. (= Spieler-cc_id); Detail: Name in fl_name-Form + DBU-Nr.
+        cc_id = member.pass_nr
+        player_url = client.url_for("cbmemdet.php", a: ref, m: cc_id)
+        info = ClubCloudPublicClient.details(client.member_doc(ref, cc_id).css("aside table.silver")[1])
+        dbu_nr = info["DBU-Nr."]&.text&.strip&.to_i
+        lastname, firstname = member.name.split(",").map(&:strip)
+        name_ = info["Name"]&.text&.squish.presence || [firstname, lastname].compact.join(" ")
         player = if opts[:called_from_portal]
                    players = Player.where(fl_name: name_, type: nil)
                    p = if players.count > 1
@@ -377,16 +373,11 @@ class Club < ApplicationRecord
   end
 
   # Change-Gate-Content (Phase 23, Roster): normalisierte Spielerzeilen der Mitgliederliste
-  # (mitglieder-Seite, aside table.silver[1]). Jeder Spielerlink (a.cc_bluelink) trägt Name + href
-  # (mit Spieler-cc_id) — ein neuer/entfernter Spieler ändert eine Zeile → digest kippt → Deep läuft.
-  # Deterministisch sortiert = stabiler, fetch-freier Hash-Input. Fehlende Tabelle/nil → "" (stale→deep).
+  # (cbmemdet.php, article table.silver, Links `memberPage(<Pass-Nr.>)`) — ein neuer/entfernter Spieler
+  # ändert eine Zeile → digest kippt → Deep läuft. Deterministisch sortiert = stabiler, fetch-freier
+  # Hash-Input. Fehlende Liste/nil → "" (stale→deep).
   def self.roster_content(doc_players)
-    return "" if doc_players.nil?
-
-    table = doc_players.css("aside table.silver")[1]
-    return "" if table.nil?
-
-    table.css("a.cc_bluelink").map { |a| "#{a.text.strip}|#{a["href"]}" }.sort.join("\n")
+    ClubCloudPublicClient.members(doc_players).map { |m| "#{m.name}|#{m.pass_nr}" }.sort.join("\n")
   end
 
   def self.merge(club_a, club_b)
@@ -585,7 +576,8 @@ class Club < ApplicationRecord
         Rails.logger.info("REPORT merging clubs (#{name}[#{id}] with #{Array(with_club_ids).map do |idx|
           "#{Club[idx].name} [#{idx}]"
         end})")
-        update(synonyms: (Club.where(id: with_club_ids).map(&:name) +
+        slaves = Club.where(id: with_club_ids).where.not(id: id).to_a
+        update(synonyms: (slaves.map(&:name) +
           Array(synonyms.andand.split("\n"))).uniq.join("\n"))
         SeasonParticipation.where(club_id: with_club_ids).each do |sp|
           unless SeasonParticipation.where(player_id: sp.player_id, season_id: sp.season_id, club_id: id).first.present?
@@ -594,13 +586,20 @@ class Club < ApplicationRecord
         end
         SeasonParticipation.where(club_id: with_club_ids).destroy_all
         ClubLocation.where(club_id: with_club_ids).all.each do |l|
-          l.update(club_id: id)
+          # Spielort, den der Master schon hat: doppelte Zuordnung loeschen statt umhaengen
+          if ClubLocation.where(club_id: id, location_id: l.location_id).exists?
+            l.destroy
+          else
+            l.update(club_id: id)
+          end
         end
         LeagueTeam.where(club_id: with_club_ids).all.each { |lt| lt.update(club_id: id) }
         Tournament.where(organizer_type: "Club", organizer_id: with_club_ids).all.each do |t|
           t.update(organizer_id: id)
         end
+        repoint_remaining_references(with_club_ids)
         Club.where(id: with_club_ids).destroy_all
+        adopt_official_data(slaves)
       else
         merge_with = Array(with_club_ids).map do |idx|
           "#{Club[idx].name} [#{idx}]"
@@ -610,6 +609,55 @@ class Club < ApplicationRecord
       end
     end
     reload
+  end
+
+  private
+
+  # Betreiber 2026-10-20 (Dublette BC GT Buer): nach dem Zusammenfuehren darf kein Verweis ins
+  # Leere zeigen. merge_clubs zog bisher nur SeasonParticipations, ClubLocations, LeagueTeams und
+  # Club-Turniere um; die folgenden blieben am geloeschten Duplikat haengen. Alles per update,
+  # damit auf der Authority Versionen entstehen (Sync an die Regionalserver).
+  def repoint_remaining_references(with_club_ids)
+    ids = Array(with_club_ids).map(&:to_i)
+    Player.where(club_id: ids).find_each { |pl| pl.update(club_id: id) }
+    # locations.club_id ist im Modell ignoriert (ignored_columns) — tote Spalte, nur per SQL
+    # erreichbar; eine Version wuerde sie ohnehin nicht transportieren.
+    Location.where(club_id: ids).update_all(club_id: id)
+    Location.where(organizer_type: "Club", organizer_id: ids).find_each { |loc| loc.update(organizer_id: id) }
+    League.where(organizer_type: "Club", organizer_id: ids).find_each { |lg| lg.update(organizer_id: id) }
+    Setting.where(club_id: ids).find_each { |st| st.update(club_id: id) }
+    TournamentSeriesCc.where(club_id: ids.map(&:to_s)).find_each { |ts| ts.update(club_id: id.to_s) }
+    # Verein der Meldeliste (Plan 29-01): JSON in data, kein Fremdschluessel
+    [Seeding, GameParticipation].each do |klass|
+      klass.where("data LIKE ?", "%club_id%").find_each do |rec|
+        data = rec.data
+        next unless data.is_a?(Hash) && ids.include?(data["club_id"].to_i)
+
+        rec.update(data: data.merge("club_id" => id))
+      end
+    end
+  end
+
+  # Offizielle Daten haben Vorrang (Betreiber 2026-10-20): offiziell ist der Datensatz mit
+  # DBU-Vereinsnummer — ihn findet der ClubCloud-Vereinsscrape (Club.find_by_dbu_nr). Fehlt sie
+  # dem Master, uebernimmt er sie samt Vereinsname; der bisherige Name bleibt Synonym. Leere
+  # cc_id/Logo werden aufgefuellt. Die ba_id bleibt unberuehrt: sie stammt aus der Zeit vor der
+  # DBU-Nummer (Platzhalter 998_000_000 + id fuer unbekannte Vereine) und ist seither irrelevant.
+  # Nach dem Loeschen der Duplikate, damit die dbu_nr nicht doppelt vergeben ist.
+  def adopt_official_data(slaves)
+    attrs = {}
+    official = slaves.find { |c| c.dbu_nr.present? }
+    if dbu_nr.blank? && official
+      attrs[:dbu_nr] = official.dbu_nr
+      attrs[:name] = official.name if official.name.present?
+    end
+    attrs[:cc_id] = slaves.map(&:cc_id).compact.first if cc_id.blank?
+    attrs[:logo] = slaves.map(&:logo).find(&:present?) if logo.blank?
+    attrs.compact!
+    return if attrs.empty?
+
+    names = ([name, attrs[:name]] + Array(synonyms.to_s.split("\n"))).compact.uniq
+    update!(attrs.merge(synonyms: names.join("\n")))
   end
 
   private
