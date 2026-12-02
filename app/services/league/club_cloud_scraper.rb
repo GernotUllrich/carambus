@@ -49,8 +49,11 @@ class League::ClubCloudScraper < ApplicationService
   def tm_league_team(name, club_cc_id, team_cc_id)
     team = @league.league_teams.where(name: name).first
     unless team
-      club = ClubCcEntry.club_for(@region_id, club_cc_id) || Club.where(cc_id: club_cc_id, region_id: @region_id).first
-      club ||= Club.where(dbu_nr: club_cc_id).first if @global_context && club_cc_id.present?
+      # Ohne Wappen-ID kein Vereinslookup: `where(cc_id: nil)` träfe irgendeinen Verein mit cc_id NULL.
+      if club_cc_id.present?
+        club = ClubCcEntry.club_for(@region_id, club_cc_id) || Club.where(cc_id: club_cc_id, region_id: @region_id).first
+        club ||= Club.where(dbu_nr: club_cc_id).first if @global_context
+      end
       if club.blank?
         Rails.logger.info "==== scrape ==== Team #{name}: Verein cc_id #{club_cc_id.inspect} unbekannt — übersprungen"
         return nil
@@ -67,8 +70,9 @@ class League::ClubCloudScraper < ApplicationService
     team
   end
 
-  # Freilos (Pokal-Spielpläne): Pseudo-Gegner, keine Partie — weder Team anlegen noch als „übersprungen" zählen.
-  def tm_bye?(name) = name.to_s.strip.match?(/\AFREILOS\z/i)
+  # Freilos (Pokal-Spielpläne) bzw. Spielfrei (Liga mit ungerader Teamzahl): Pseudo-Gegner, keine Partie —
+  # weder Team anlegen noch als „übersprungen" zählen.
+  def tm_bye?(name) = name.to_s.strip.match?(/\A(FREILOS|SPIELFREI)\z/i)
 
   def tm_party(row, teams)
     return :bye if tm_bye?(row.team_a_name) || tm_bye?(row.team_b_name)

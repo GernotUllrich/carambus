@@ -8,6 +8,11 @@ class LeagueScrapeTmTest < ActiveSupport::TestCase
   DIR = Rails.root.join("test/fixtures/html/cc_tm")
   BASE = 50_088_000
   P = League::ClubCloudTmParser
+  RAW_220 = File.read(DIR.join("tmpla_league_220.html"))
+  # „BC International 1" führt in der CC ein eigenes Team-Logo statt eines Vereinswappens (keine Wappen-ID).
+  # Die allgemeinen Tests brauchen alle 10 Teams auflösbar ⇒ Wappen 11076 (Verein in Prod) eingesetzt;
+  # der echte Fall (Logo ohne Wappen) hat einen eigenen Test.
+  LEAGUE_220 = RAW_220.gsub(%r{images/team/1426\.jpg[^']*' title=''}, "images/wappen/11076.gif' title='Wappen BC International 1'")
 
   # Liefert Übersicht und Liga-Seiten aus den Fixtures (Standard: DBU, Liga 220); jede andere Liga-Seite ist eine
   # Fehlerseite. `pages`: p => Dateiname oder HTML-String.
@@ -15,7 +20,7 @@ class LeagueScrapeTmTest < ActiveSupport::TestCase
     attr_accessor :budget
     attr_reader :posts
 
-    def initialize(budget, overview: "tmpla_overview_empty.html", pages: {"10|0|2026/2027|220" => "tmpla_league_220.html"})
+    def initialize(budget, overview: "tmpla_overview_empty.html", pages: {"10|0|2026/2027|220" => LEAGUE_220})
       @budget = budget
       @overview = overview
       @pages = pages
@@ -42,7 +47,7 @@ class LeagueScrapeTmTest < ActiveSupport::TestCase
     @region = Region.create!(id: BASE, name: "DBU tm-Test", shortname: "DBUTM", cc_id: 10,
       public_cc_url_base: "https://billard-union.net/")
     @season = Season.find_by(name: "2026/2027") || Season.create!(id: BASE + 1, name: "2026/2027")
-    league_220 = P.parse_league(File.read(DIR.join("tmpla_league_220.html")))
+    league_220 = P.parse_league(LEAGUE_220)
     @clubs = league_220.teams.each_with_index.to_h do |t, i|
       [t.club_cc_id, Club.create!(id: BASE + 10 + i, name: "Verein #{t.club_cc_id}", shortname: "V#{t.club_cc_id}",
         cc_id: t.club_cc_id, region: @region)]
@@ -122,7 +127,7 @@ class LeagueScrapeTmTest < ActiveSupport::TestCase
     skip "DBU-Region (League::DBU_ID) nicht in den Fixtures" unless dbu_region
     l = League.create!(id: BASE + 30, name: "1. Bundesliga - Dreiband", shortname: "BL3B", cc_id: 220, organizer: dbu_region, season: @season)
     lv = Club.create!(id: BASE + 31, name: "Weywiesen (LV)", shortname: "BCW", dbu_nr: 3174, region_id: regions(:nbv).id)
-    page = P.parse_league(File.read(DIR.join("tmpla_league_220.html")))
+    page = P.parse_league(LEAGUE_220)
 
     League::ClubCloudScraper.new(league: l, league_details: true).scrape_from_tm_page(page)
     assert_equal lv.id, l.league_teams.find_by(name: "Billard Center Weywiesen 1")&.club_id
@@ -169,7 +174,7 @@ class LeagueScrapeTmTest < ActiveSupport::TestCase
 
   test "Schreibmethode selbst idempotent (ohne Gate): zweiter Durchlauf derselben Seite erzeugt 0 Versionen" do
     run_tm
-    page = P.parse_league(File.read(DIR.join("tmpla_league_220.html")))
+    page = P.parse_league(LEAGUE_220)
     scraper = League::ClubCloudScraper.new(league: league_220, league_details: true)
 
     before = PaperTrail::Version.count
@@ -210,7 +215,7 @@ class LeagueScrapeTmTest < ActiveSupport::TestCase
   end
 
   test "Freilos-Partie: keine Party, nicht übersprungen ⇒ Gate committet" do
-    doc = Nokogiri::HTML(File.read(DIR.join("tmpla_league_220.html")))
+    doc = Nokogiri::HTML(LEAGUE_220)
     row = doc.css("tr").find { |tr| tr.css("> td").size >= 8 && tr.css("> td")[6].text.strip == "1. BC Magdeburg 1" }
     row.css("> td")[6].content = "FREILOS"
     row.css("> td")[5].inner_html = ""
@@ -224,13 +229,55 @@ class LeagueScrapeTmTest < ActiveSupport::TestCase
 
   test "Freilos zählt nicht als übersprungen, ein unbekanntes Team weiterhin (Gate bleibt offen)" do
     run_tm
-    page = P.parse_league(File.read(DIR.join("tmpla_league_220.html")))
+    page = P.parse_league(LEAGUE_220)
     bye = page.parties.first.with(team_b_name: "FREILOS", club_b_cc_id: 9000)
     unknown = page.parties.second.with(team_b_name: "Landesauswahl X", club_b_cc_id: 101)
     page = page.with(parties: [bye, unknown] + page.parties.drop(2))
 
     stats = League::ClubCloudScraper.new(league: league_220, league_details: true).scrape_from_tm_page(page)
     assert_equal [1, 1], [stats[:byes], stats[:skipped]]
+  end
+
+  # Nacht 01./02.12.: „Spielfrei" (Liga mit ungerader Teamzahl) wurde als Team angelegt — mit Wappen-ID
+  # (101/110/12005) fehlte der Verein ⇒ Gate nie committet; ohne Wappen-ID matchte der Vereinslookup
+  # `cc_id IS NULL` ⇒ Team an einem beliebigen Verein ohne cc_id (Prod: Platzhalter 969, „XXXX - PBC Bork").
+  test "Spielfrei wie Freilos: kein Team, keine Party, nicht übersprungen — mit und ohne Wappen-ID" do
+    run_tm
+    Club.create!(id: BASE + 60, name: "", shortname: "", cc_id: nil, region: @region) # Köder: Verein ohne cc_id
+    page = P.parse_league(LEAGUE_220)
+    with_crest = page.parties.first.with(team_b_name: "Spielfrei", club_b_cc_id: 101)
+    without_crest = page.parties.second.with(team_a_name: "spielfrei ", club_a_cc_id: nil)
+    page = page.with(parties: [with_crest, without_crest] + page.parties.drop(2))
+
+    stats = League::ClubCloudScraper.new(league: league_220, league_details: true).scrape_from_tm_page(page)
+    assert_equal [2, 0], [stats[:byes], stats[:skipped]]
+    assert_empty league_220.league_teams.where("name ILIKE ?", "%spielfrei%")
+  end
+
+  test "Neues Team ohne Wappen-ID: kein Treffer auf einen Verein mit cc_id NULL" do
+    run_tm
+    Club.create!(id: BASE + 61, name: "", shortname: "", cc_id: nil, region: @region)
+    page = P.parse_league(LEAGUE_220)
+    page = page.with(parties: [page.parties.first.with(team_b_name: "Ohne Wappen 1", club_b_cc_id: nil)])
+
+    stats = League::ClubCloudScraper.new(league: league_220, league_details: true).scrape_from_tm_page(page)
+    assert_nil league_220.league_teams.find_by(name: "Ohne Wappen 1"), "kein Team an einem Zufallsverein"
+    assert_equal 1, stats[:skipped]
+  end
+
+  test "Echte CC-Seite: Team mit eigenem Logo (ohne Wappen) — neu übersprungen, bestehend per Name genutzt" do
+    l = League.create!(id: BASE + 70, name: "1. Bundesliga - Dreiband", shortname: "BL3B", cc_id: 220, organizer: @region, season: @season)
+    page = P.parse_league(RAW_220)
+    assert_nil page.teams.find { |t| t.name == "BC International 1" }.club_cc_id
+
+    stats = League::ClubCloudScraper.new(league: l, league_details: true).scrape_from_tm_page(page)
+    assert_nil l.league_teams.find_by(name: "BC International 1")
+    assert_equal 18, stats[:skipped], "9 Gegner × Hin/Rück ⇒ Gate bleibt offen"
+
+    intl = Club.create!(id: BASE + 71, name: "Billard-Club International e.V.", shortname: "BCI", cc_id: 11_076, region: @region)
+    l.league_teams.create!(id: BASE + 72, name: "BC International 1", club: intl)
+    stats = League::ClubCloudScraper.new(league: l, league_details: true).scrape_from_tm_page(page)
+    assert_equal 0, stats[:skipped]
   end
 
   # --- AC-4 -----------------------------------------------------------------------------------------
