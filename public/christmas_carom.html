@@ -3,21 +3,23 @@
 <head>
   <meta charset="UTF-8">
   <meta name="viewport" content="width=device-width, initial-scale=1.0, user-scalable=no">
-  <title>Weihnachts-Karambolage</title>
+  <title>Weihnachts-Dreiband</title>
   <!--
-    Weihnachts-Karambolage (Dezember 2026) — läuft auf den Scoreboards, eingeblendet über
-    locations/scoreboard_welcome.html.erb nur im Dezember. Statische Seite wie
-    christmas_game.html: Touch/Maus, Bestenliste pro Gerät in localStorage,
-    Namenseingabe über /onscreen-keyboard.js.
+    Weihnachts-Dreiband (Dezember 2026) — läuft auf den Scoreboards, eingeblendet über
+    locations/scoreboard_welcome.html.erb nur im Dezember. Statische Seite: Touch/Maus,
+    Bestenliste pro Gerät in localStorage, Namenseingabe über /onscreen-keyboard.js.
 
-    Regeln: Spielball (Schneeball) muss beide Christbaumkugeln treffen = Karambolage.
-    Banden vor dem zweiten Treffer zählen extra, ab drei Banden („Dreiband“) doppelt.
-    Karambolagen hintereinander bauen eine Serie auf (Multiplikator bis x5).
-    Fährt der Spielball über das Geschenk: +1 Stoß.
+    Physik: /carom_physics.js — JavaScript-Port des pooltool-Kerns in der Einstellung von
+    carom_sim (heimtisch_gu_v_kamera): Gleiten/Rollen/Effet, Squirt, Throw, Mathavan-Bande.
+    Tisch: Match-Billard 2,84 × 1,42 m, Bälle 61,5 mm.
+
+    Spiel: 10 Aufnahmen, gespielt wird mit Weiß. Wer punktet, bleibt am Tisch (Serie).
+    Disziplinen Dreiband / Einband / Freie Partie mit eigener Bestenliste; Training ohne
+    Aufnahmegrenze mit „Stoß zurück“.
+    Messmodus: christmas_carom.html?mess zeigt Bildrate, Zeichenzeit und Rechenzeit je Stoß.
   -->
   <style>
     * { margin: 0; padding: 0; box-sizing: border-box; }
-
     html, body {
       height: 100%;
       overflow: hidden;
@@ -27,230 +29,130 @@
       user-select: none;
       -webkit-user-select: none;
     }
-
     #snow { position: fixed; inset: 0; pointer-events: none; z-index: 0; }
-    .flake {
-      position: absolute;
-      top: -20px;
-      color: #ffffff;
-      opacity: 0.8;
-      animation: fall linear infinite;
-    }
-    @keyframes fall {
-      to { transform: translateY(110vh) rotate(360deg); }
-    }
+    .flake { position: absolute; top: -20px; color: #ffffff; opacity: 0.6; animation: fall linear infinite; }
+    @keyframes fall { to { transform: translateY(110vh) rotate(360deg); } }
 
     .app {
-      position: relative;
-      z-index: 1;
-      height: 100%;
-      display: flex;
-      flex-direction: column;
-      padding: 1.5vh 2vw;
-      gap: 1.5vh;
+      position: relative; z-index: 1; height: 100%;
+      display: flex; flex-direction: column; padding: 1.2vh 1.5vw; gap: 1.2vh;
     }
-
-    .topbar {
-      display: flex;
-      align-items: center;
-      justify-content: space-between;
-      gap: 2vw;
-    }
-
+    .topbar { display: flex; align-items: center; justify-content: space-between; gap: 1.5vw; }
     .title {
-      font-size: clamp(1.2rem, 2.6vw, 2.6rem);
-      font-weight: bold;
+      font-size: clamp(1.1rem, 2.3vw, 2.4rem); font-weight: bold; white-space: nowrap;
       text-shadow: 0 0 12px rgba(255, 215, 0, 0.6);
-      white-space: nowrap;
     }
-
-    .stats { display: flex; gap: 1.5vw; }
-    .stat {
-      background: rgba(255, 255, 255, 0.1);
-      border-radius: 10px;
-      padding: 0.6vh 1.4vw;
-      text-align: center;
-      min-width: 7vw;
-    }
-    .stat-label { font-size: clamp(0.7rem, 1vw, 1rem); opacity: 0.8; }
-    .stat-value { font-size: clamp(1.1rem, 2.4vw, 2.4rem); font-weight: bold; color: #ffd700; }
-    .stat-value.hot { color: #ff6b6b; animation: pulse 0.6s ease-in-out infinite alternate; }
-    @keyframes pulse { to { transform: scale(1.15); } }
+    .stats { display: flex; gap: 1vw; }
+    .stat { background: rgba(255, 255, 255, 0.1); border-radius: 10px; padding: 0.5vh 1vw; text-align: center; min-width: 6vw; }
+    .stat-label { font-size: clamp(0.65rem, 0.95vw, 1rem); opacity: 0.8; }
+    .stat-value { font-size: clamp(1rem, 2.1vw, 2.2rem); font-weight: bold; color: #ffd700; }
+    .stat-value.hot { color: #ff6b6b; }
 
     .btn {
-      background: #c53030;
-      color: #ffffff;
-      border: none;
-      border-radius: 10px;
-      padding: 1vh 1.6vw;
-      font-size: clamp(0.9rem, 1.6vw, 1.6rem);
-      font-weight: bold;
-      cursor: pointer;
+      background: #c53030; color: #ffffff; border: none; border-radius: 10px;
+      padding: 1vh 1.4vw; font-size: clamp(0.85rem, 1.4vw, 1.5rem); font-weight: bold; cursor: pointer;
     }
     .btn:active { transform: scale(0.97); }
     .btn.secondary { background: rgba(255, 255, 255, 0.15); }
     .btn.green { background: #2f855a; }
+    .btn:disabled { opacity: 0.4; }
 
-    .table-wrap {
-      flex: 1;
-      min-height: 0;
-      display: flex;
-      align-items: center;
-      justify-content: center;
-    }
-    canvas#table {
-      touch-action: none;
-      border-radius: 18px;
-      box-shadow: 0 0 40px rgba(0, 0, 0, 0.6);
-    }
+    .main { flex: 1; min-height: 0; display: flex; gap: 1.2vw; }
+    .table-wrap { flex: 1; min-width: 0; display: flex; align-items: center; justify-content: center; }
+    canvas#table { touch-action: none; border-radius: 14px; box-shadow: 0 0 40px rgba(0, 0, 0, 0.6); }
 
-    .hint {
-      text-align: center;
-      font-size: clamp(0.8rem, 1.3vw, 1.3rem);
-      opacity: 0.85;
+    .controls {
+      width: clamp(220px, 21vw, 380px); display: flex; flex-direction: column; gap: 1.2vh;
+      background: rgba(255, 255, 255, 0.06); border-radius: 14px; padding: 1.2vh 1vw;
+      overflow-y: auto;
     }
+    .ctl-label { font-size: clamp(0.75rem, 1.05vw, 1.1rem); opacity: 0.85; margin-bottom: 0.4vh; }
+    .ctl-value { font-size: clamp(0.8rem, 1.1vw, 1.2rem); color: #ffd700; font-weight: bold; }
+    #tipCanvas { display: block; margin: 0 auto; touch-action: none; cursor: crosshair; }
+    .row { display: flex; gap: 0.5vw; justify-content: space-between; align-items: center; }
+    .row .btn { flex: 1; padding: 1vh 0; }
+    input[type=range] { width: 100%; height: 5vh; accent-color: #ffd700; touch-action: none; }
+    .shoot { font-size: clamp(1.2rem, 2.2vw, 2.4rem); padding: 1.6vh 0; background: #c53030; }
+    .shotinfo { font-size: clamp(0.75rem, 1vw, 1.05rem); line-height: 1.4; min-height: 3em; opacity: 0.9; }
+    .hint { text-align: center; font-size: clamp(0.75rem, 1.1vw, 1.15rem); opacity: 0.8; }
 
-    /* Start-/Ende-Overlay */
     .overlay {
-      position: fixed;
-      inset: 0;
-      z-index: 50;
-      background: rgba(5, 10, 25, 0.82);
-      display: flex;
-      align-items: center;
-      justify-content: center;
+      position: fixed; inset: 0; z-index: 50; background: rgba(5, 10, 25, 0.85);
+      display: flex; align-items: center; justify-content: center;
     }
     .overlay.hidden { display: none; }
     .panel {
-      background: linear-gradient(160deg, #22355e, #141c33);
-      border: 3px solid #ffd700;
-      border-radius: 20px;
-      padding: 3vh 3vw;
-      width: min(92vw, 1100px);
-      max-height: 92vh;
-      overflow: auto;
-      display: grid;
-      grid-template-columns: 1.3fr 1fr;
-      gap: 3vw;
+      background: linear-gradient(160deg, #22355e, #141c33); border: 3px solid #ffd700; border-radius: 20px;
+      padding: 3vh 3vw; width: min(94vw, 1200px); max-height: 94vh; overflow: auto;
+      display: grid; grid-template-columns: 1.3fr 1fr; gap: 3vw;
     }
-    .panel h1 { font-size: clamp(1.6rem, 3.4vw, 3.4rem); color: #ffd700; margin-bottom: 1.5vh; }
-    .panel h2 { font-size: clamp(1.1rem, 2vw, 2rem); margin-bottom: 1vh; }
-    .panel p, .panel li { font-size: clamp(0.9rem, 1.5vw, 1.5rem); line-height: 1.45; }
-    .panel ul { list-style: none; margin: 1vh 0 2.5vh; }
-    .panel .actions { display: flex; gap: 1.5vw; flex-wrap: wrap; }
-    .panel .big { font-size: clamp(1.2rem, 2.4vw, 2.4rem); padding: 1.5vh 3vw; }
+    .panel h1 { font-size: clamp(1.5rem, 3vw, 3.2rem); color: #ffd700; margin-bottom: 1.2vh; }
+    .panel h2 { font-size: clamp(1.1rem, 1.9vw, 2rem); margin-bottom: 1vh; }
+    .panel p, .panel li { font-size: clamp(0.85rem, 1.35vw, 1.45rem); line-height: 1.45; }
+    .panel ul { list-style: none; margin: 1vh 0 2vh; }
+    .modes { display: grid; grid-template-columns: 1fr 1fr; gap: 1vw; margin-bottom: 2vh; }
+    .mode { background: rgba(255, 255, 255, 0.12); border: 3px solid transparent; }
+    .mode.sel { border-color: #ffd700; background: rgba(255, 215, 0, 0.18); }
+    .actions { display: flex; gap: 1.5vw; flex-wrap: wrap; }
+    .big { font-size: clamp(1.2rem, 2.2vw, 2.4rem); padding: 1.5vh 3vw; }
     .scores ol { padding-left: 1.6em; }
     .scores li { margin-bottom: 0.4vh; }
     .scores li:first-child { color: #ffd700; font-weight: bold; }
     .scores .empty { opacity: 0.7; font-style: italic; }
 
-    /* Namenseingabe */
     .modal {
-      position: fixed;
-      inset: 0;
-      z-index: 100;
-      background: rgba(0, 0, 0, 0.7);
-      display: none;
-      align-items: flex-start;
-      justify-content: center;
-      padding-top: 8vh;
+      position: fixed; inset: 0; z-index: 100; background: rgba(0, 0, 0, 0.7);
+      display: none; align-items: flex-start; justify-content: center; padding-top: 8vh;
     }
     .modal.show { display: flex; }
     .modal-content {
-      background: #22355e;
-      border: 3px solid #ffd700;
-      border-radius: 20px;
-      padding: 3vh 3vw;
-      text-align: center;
-      width: min(90vw, 600px);
+      background: #22355e; border: 3px solid #ffd700; border-radius: 20px; padding: 3vh 3vw;
+      text-align: center; width: min(90vw, 600px);
     }
     .modal-content h2 { font-size: 2rem; color: #ffd700; margin-bottom: 1vh; }
     .modal-content p { font-size: 1.3rem; margin-bottom: 1vh; }
     .modal-content input {
-      width: 100%;
-      font-size: 1.6rem;
-      padding: 10px;
-      border-radius: 8px;
-      border: 2px solid #ffd700;
-      margin: 1vh 0 2vh;
-      text-align: center;
+      width: 100%; font-size: 1.6rem; padding: 10px; border-radius: 8px; border: 2px solid #ffd700;
+      margin: 1vh 0 2vh; text-align: center;
     }
     .modal-buttons { display: flex; gap: 2vw; justify-content: center; }
 
     /* Bildschirmtastatur (wie christmas_game.html) */
     .keyboard { z-index: 9999999; }
     @font-face {
-      font-family: 'Material Icons';
-      font-style: normal;
-      font-weight: 400;
+      font-family: 'Material Icons'; font-style: normal; font-weight: 400;
       src: url(https://fonts.gstatic.com/s/materialicons/v129/flUhRq6tzZclQEJ-Vdg-IuiaDsNc.woff2) format('woff2');
     }
     .material-icons {
-      font-family: 'Material Icons';
-      font-weight: normal;
-      font-style: normal;
-      font-size: 24px;
-      line-height: 1;
-      display: inline-block;
-      white-space: nowrap;
-      direction: ltr;
-      -webkit-font-feature-settings: 'liga';
-      -webkit-font-smoothing: antialiased;
+      font-family: 'Material Icons'; font-weight: normal; font-style: normal; font-size: 24px; line-height: 1;
+      display: inline-block; white-space: nowrap; direction: ltr;
+      -webkit-font-feature-settings: 'liga'; -webkit-font-smoothing: antialiased;
     }
     .keyboard {
-      position: fixed;
-      left: 0;
-      bottom: 0;
-      width: 100%;
-      padding: 5px 0;
-      background: #171333;
-      box-shadow: 0 0 50px rgba(0, 0, 0, 0.5);
-      user-select: none;
-      transition: bottom 0.4s;
+      position: fixed; left: 0; bottom: 0; width: 100%; padding: 5px 0; background: #171333;
+      box-shadow: 0 0 50px rgba(0, 0, 0, 0.5); user-select: none; transition: bottom 0.4s;
     }
     .keyboard--hidden { bottom: -100%; }
     .keyboard__keys { text-align: center; }
     .keyboard__key {
-      height: 45px;
-      width: 6%;
-      max-width: 90px;
-      margin: 3px;
-      border-radius: 4px;
-      border: none;
-      background: rgba(255, 255, 255, 0.2);
-      color: #ffffff;
-      font-size: 1.05rem;
-      outline: none;
-      cursor: pointer;
-      display: inline-flex;
-      align-items: center;
-      justify-content: center;
-      vertical-align: top;
-      padding: 0;
-      -webkit-tap-highlight-color: transparent;
-      position: relative;
+      height: 45px; width: 6%; max-width: 90px; margin: 3px; border-radius: 4px; border: none;
+      background: rgba(255, 255, 255, 0.2); color: #ffffff; font-size: 1.05rem; outline: none; cursor: pointer;
+      display: inline-flex; align-items: center; justify-content: center; vertical-align: top; padding: 0;
+      -webkit-tap-highlight-color: transparent; position: relative;
     }
     .keyboard__key:active { background: rgba(255, 255, 255, 0.12); }
     .keyboard__key--wide { width: 15% !important; }
     .keyboard__key--extra-wide { width: 36%; max-width: 500px; }
     .keyboard__key--activatable::after {
-      content: '';
-      top: 10px;
-      right: 10px;
-      position: absolute;
-      width: 8px;
-      height: 8px;
-      background: rgba(0, 0, 0, 0.4);
-      border-radius: 50%;
+      content: ''; top: 10px; right: 10px; position: absolute; width: 8px; height: 8px;
+      background: rgba(0, 0, 0, 0.4); border-radius: 50%;
     }
     .keyboard__key--active::after { background: #2d64fb; }
     .keyboard__key--dark { background: #2d64fb; color: #311261; }
     .hide-me { display: none; }
     .backspace-btn { width: 200px !important; margin-left: 0 !important; margin-right: 3px !important; }
 
-    @media (max-width: 800px) {
-      .panel { grid-template-columns: 1fr; }
-    }
+    @media (max-width: 800px) { .panel { grid-template-columns: 1fr; } }
   </style>
 </head>
 <body>
@@ -259,41 +161,76 @@
   <div class="app">
     <div class="topbar">
       <button class="btn secondary" onclick="goBack()">← Scoreboard</button>
-      <div class="title">🎄 Weihnachts-Karambolage 🎄</div>
+      <div class="title">🎄 Weihnachts-<span id="modeTitle">Dreiband</span> 🎄</div>
       <div class="stats">
         <div class="stat"><div class="stat-label">Punkte</div><div class="stat-value" id="score">0</div></div>
-        <div class="stat"><div class="stat-label">Stöße</div><div class="stat-value" id="shots">10</div></div>
-        <div class="stat"><div class="stat-label">Serie</div><div class="stat-value" id="series">–</div></div>
+        <div class="stat"><div class="stat-label">Aufnahme</div><div class="stat-value" id="inning">1</div></div>
+        <div class="stat"><div class="stat-label">Serie</div><div class="stat-value" id="series">0</div></div>
+        <div class="stat"><div class="stat-label">HS</div><div class="stat-value" id="hs">0</div></div>
+        <div class="stat"><div class="stat-label">GD</div><div class="stat-value" id="gd">0,000</div></div>
       </div>
-      <button class="btn secondary" id="soundBtn" onclick="toggleSound()">🔊</button>
+      <button class="btn secondary" id="soundBtn" onclick="toggleSound()" title="Ton an/aus">🔊</button>
     </div>
 
-    <div class="table-wrap" id="tableWrap">
-      <canvas id="table"></canvas>
+    <div class="main">
+      <div class="table-wrap" id="tableWrap"><canvas id="table"></canvas></div>
+      <div class="controls">
+        <div>
+          <div class="ctl-label">Treffpunkt <span class="ctl-value" id="tipText">Mitte</span></div>
+          <canvas id="tipCanvas"></canvas>
+          <div class="row" style="margin-top:0.6vh">
+            <button class="btn secondary" onclick="setTip(0, 0)">Mitte</button>
+          </div>
+        </div>
+        <div>
+          <div class="ctl-label">Kraft (Queuetempo) <span class="ctl-value" id="powerText"></span></div>
+          <input type="range" id="power" min="0.5" max="7" step="0.05" value="2.6">
+        </div>
+        <div>
+          <div class="ctl-label">Richtung <span class="ctl-value" id="aimText"></span></div>
+          <div class="row">
+            <button class="btn secondary" data-rot="1">⟲ 1°</button>
+            <button class="btn secondary" data-rot="0.05">⟲ ·</button>
+            <button class="btn secondary" data-rot="-0.05">· ⟳</button>
+            <button class="btn secondary" data-rot="-1">1° ⟳</button>
+          </div>
+        </div>
+        <button class="btn shoot" id="shootBtn" onclick="shoot()">STOSS</button>
+        <div class="row">
+          <button class="btn secondary" id="pathsBtn" onclick="togglePaths()">Laufwege: an</button>
+          <button class="btn secondary" id="undoBtn" onclick="undo()" style="display:none">↶ Zurück</button>
+        </div>
+        <div class="shotinfo" id="shotInfo"></div>
+      </div>
     </div>
-    <div class="hint" id="hint">Irgendwo auf den Tisch tippen, nach hinten ziehen wie eine Zwille, loslassen = Stoß</div>
+    <div id="mess" style="display:none; position:fixed; left:0.5vw; bottom:0.5vh; z-index:40; background:rgba(0,0,0,0.75); color:#7CFC00; font:13px monospace; padding:4px 8px; border-radius:6px; white-space:pre"></div>
+    <div class="hint" id="hint">Auf den Tisch tippen oder ziehen = Richtung · Treffpunkt und Kraft rechts · STOSS · während des Laufs tippen = schneller</div>
   </div>
 
   <!-- Start / Ende -->
   <div class="overlay" id="overlay">
     <div class="panel">
       <div>
-        <h1 id="overlayTitle">🎄 Weihnachts-Karambolage</h1>
-        <p id="overlayText">Der Weihnachtsmann hat seine Christbaumkugeln auf dem Billardtisch vergessen!</p>
+        <h1 id="overlayTitle">🎄 Weihnachts-Dreiband</h1>
+        <p id="overlayText">Echte Karambol-Physik vom Simulator: Effet, Squirt, Throw und eine Bande, die bei hohem Tempo flacher kommt. Match-Billard 2,84 × 1,42.</p>
         <ul>
-          <li>⚪ Mit dem <strong>Schneeball</strong> beide Kugeln treffen = <strong>Karambolage +10</strong></li>
-          <li>🧱 Jede Bande vor der zweiten Kugel: <strong>+5</strong></li>
-          <li>⭐ Drei Banden vorher = <strong>DREIBAND</strong>, alles doppelt!</li>
-          <li>🔥 Karambolagen in Folge: <strong>Serie x2 … x5</strong></li>
-          <li>🎁 Über das Geschenk rollen: <strong>+1 Stoß</strong></li>
+          <li>⚪ Du spielst <strong>Weiß</strong>, 10 Aufnahmen. Wer punktet, bleibt dran.</li>
+          <li>🎯 Treffpunkt auf dem Ball rechts antippen: Effet und Höhe (Rand = Kicksgrenze).</li>
+          <li>↻ Richtung auf dem Tisch, fein mit den Pfeilen. Die Ziellinie zeigt die Queue-Richtung, ohne Squirt!</li>
         </ul>
+        <div class="modes" id="modes">
+          <button class="btn mode" data-mode="dreiband">Dreiband</button>
+          <button class="btn mode" data-mode="einband">Einband</button>
+          <button class="btn mode" data-mode="frei">Freie Partie</button>
+          <button class="btn mode" data-mode="training">Training (Dreiband)</button>
+        </div>
         <div class="actions">
           <button class="btn green big" onclick="startGame()" id="startBtn">Anstoß! 🎱</button>
           <button class="btn secondary big" onclick="goBack()">Zurück</button>
         </div>
       </div>
       <div class="scores">
-        <h2>🏆 Bestenliste</h2>
+        <h2>🏆 Bestenliste <span id="scoresMode"></span></h2>
         <ol id="highscoresList"></ol>
       </div>
     </div>
@@ -303,7 +240,7 @@
   <div class="modal" id="nameModal">
     <div class="modal-content">
       <h2>🎉 Ho ho ho!</h2>
-      <p><strong id="finalScore">0</strong> Punkte, <strong id="finalCaroms">0</strong> Karambolagen</p>
+      <p id="finalText"></p>
       <p>Dein Name für die Bestenliste:</p>
       <input type="text" id="playerNameInput" class="p-input--bonus" placeholder="Dein Name" maxlength="20">
       <div class="modal-buttons">
@@ -314,300 +251,341 @@
   </div>
 
   <script src="/onscreen-keyboard.js"></script>
+  <script src="/carom_physics.js"></script>
   <script>
-    // ---------- Konfiguration (logische Tischmaße, Seitenverhältnis 2:1) ----------
-    const W = 1000, H = 500;           // Spielfläche innerhalb der Banden
-    const RAIL = 46;                   // Bandenbreite (gezeichnet)
-    const R = 15;                      // Kugelradius
-    const MAX_SPEED = 1750;            // Startgeschwindigkeit bei voller Kraft
-    const DECEL = 85;                  // Rollreibung (konstant)
-    const DAMP = 0.33;                 // Rollreibung (geschwindigkeitsabhängig)
-    const CUSHION_E = 0.82;            // Bandenelastizität
-    const BALL_E = 0.95;               // Kugel-Kugel-Elastizität
-    const START_SHOTS = 10;
-    const HS_KEY = 'christmasCaromHighscores';
+    const CP = window.CaromPhysics;
+    const P = CP.PARAMS;
+    const X = 2.84, Y = 1.42, R = P.R;            // Spielfläche (m), y nach oben
+    const RAIL = 0.15;                           // gezeichnete Bande samt Holz
+    const INNINGS = 10;
+    const HS_KEY = 'christmasDreibandHighscores_';
+    const MODES = {
+      dreiband: { name: 'Dreiband', need: 3, ranked: true },
+      einband:  { name: 'Einband', need: 1, ranked: true },
+      frei:     { name: 'Freie Partie', need: 0, ranked: true },
+      training: { name: 'Dreiband (Training)', need: 3, ranked: false }
+    };
+    // Anfangsstellung Dreiband: Rot auf dem Fußpunkt, Gelb auf dem Kopfpunkt, Weiß 18,2 cm daneben
+    const START = [[0.71, 0.71 - 0.182], [0.71, 0.71], [2.13, 0.71]];
+    const STYLE = [
+      { name: 'Weiß', color: '#eeeee6', glow: '#ffffff', dot: '#c53030', line: 'rgba(255,255,255,0.85)' },
+      { name: 'Gelb', color: '#e8b81e', glow: '#fff1a0', dot: '#8a5a00', line: 'rgba(255,215,0,0.8)' },
+      { name: 'Rot',  color: '#c62828', glow: '#ff8a8a', dot: '#5a0000', line: 'rgba(255,90,90,0.8)' }
+    ];
 
     const canvas = document.getElementById('table');
     const ctx = canvas.getContext('2d');
-    let scale = 1, dpr = 1, cssW = 0, cssH = 0;
-    let tableLayer = null;             // vorgerenderter, statischer Tisch
+    const tipCanvas = document.getElementById('tipCanvas');
+    const tctx = tipCanvas.getContext('2d');
+    let scale = 1, dpr = 1, tableLayer = null;
 
-    let balls = [];
-    let present = null;
-    let particles = [];
-    let floaters = [];
-    let aim = null;                    // {sx, sy, x, y} in logischen Koordinaten
-    let state = 'idle';                // idle | aiming | rolling | over
-    let score = 0, shotsLeft = START_SHOTS, series = 0, caroms = 0;
-    let shot = null;                   // Auswertung des laufenden Stoßes
-    let soundOn = true;
-    let lastT = 0;
+    let mode = 'dreiband';
+    let pos = START.map(p => p.slice());          // Ruhelage
+    let shown = null;                              // Lage beim Abspielen
+    let prev = null;                               // Training: Lage vor dem Stoß
+    let aimPhi = 0;                                // Grad, gegen den Uhrzeigersinn ab +x
+    let tipSide = 0, tipHeight = 0;                // Bruchteil der Kicksgrenze, −1…1
+    let state = 'over';                            // idle | rolling | over
+    let sim = null, tPlay = 0, playSpeed = 1, evIdx = 0, paths = null, showPaths = true;
+    let shot = null;
+    let score = 0, inning = 1, series = 0, hs = 0;
+    let dots = [0, 1, 2].map(() => [[0, 0, 1], [0, 0, -1], [1, 0, 0]]);
+    let particles = [], floaters = [];
+    let soundOn = true, lastT = 0;
 
-    // ---------- Kugeln ----------
-    function resetBalls() {
-      balls = [
-        { id: 'cue',  x: 250, y: 330, vx: 0, vy: 0, color: '#f7fafc', glow: '#bde3ff' },
-        { id: 'red',  x: 750, y: 250, vx: 0, vy: 0, color: '#e53e3e', glow: '#ff9a9a' },
-        { id: 'gold', x: 250, y: 250, vx: 0, vy: 0, color: '#ecc94b', glow: '#fff3a0' }
-      ];
-    }
-    const cue = () => balls[0];
+    // ---------- Geometrie ----------
+    const sx = x => (RAIL + x) * scale;
+    const sy = y => (RAIL + Y - y) * scale;
 
-    function placePresent() {
-      for (let tries = 0; tries < 200; tries++) {
-        const p = { x: 80 + Math.random() * (W - 160), y: 70 + Math.random() * (H - 140), t: 0 };
-        if (balls.every(b => Math.hypot(b.x - p.x, b.y - p.y) > 90)) { present = p; return; }
-      }
-      present = null;
-    }
-
-    // ---------- Größe / Vorrendern ----------
     function resize() {
       const wrap = document.getElementById('tableWrap');
-      const availW = wrap.clientWidth, availH = wrap.clientHeight;
-      const totalW = W + 2 * RAIL, totalH = H + 2 * RAIL;
-      scale = Math.min(availW / totalW, availH / totalH);
-      cssW = Math.floor(totalW * scale);
-      cssH = Math.floor(totalH * scale);
+      const TW = X + 2 * RAIL, TH = Y + 2 * RAIL;
+      scale = Math.min(wrap.clientWidth / TW, wrap.clientHeight / TH);
       dpr = window.devicePixelRatio || 1;
-      canvas.style.width = cssW + 'px';
-      canvas.style.height = cssH + 'px';
-      canvas.width = Math.floor(cssW * dpr);
-      canvas.height = Math.floor(cssH * dpr);
+      const cw = Math.floor(TW * scale), ch = Math.floor(TH * scale);
+      canvas.style.width = cw + 'px'; canvas.style.height = ch + 'px';
+      canvas.width = Math.floor(cw * dpr); canvas.height = Math.floor(ch * dpr);
       renderTableLayer();
+      const ts = Math.min(document.querySelector('.controls').clientWidth * 0.8, window.innerHeight * 0.26);
+      tipCanvas.style.width = ts + 'px'; tipCanvas.style.height = ts + 'px';
+      tipCanvas.width = Math.floor(ts * dpr); tipCanvas.height = Math.floor(ts * dpr);
+      drawTip();
     }
 
     function renderTableLayer() {
       tableLayer = document.createElement('canvas');
-      tableLayer.width = canvas.width;
-      tableLayer.height = canvas.height;
+      tableLayer.width = canvas.width; tableLayer.height = canvas.height;
       const c = tableLayer.getContext('2d');
-      c.setTransform(scale * dpr, 0, 0, scale * dpr, 0, 0);
-      const TW = W + 2 * RAIL, TH = H + 2 * RAIL;
-
-      // Holzbande
+      c.scale(dpr, dpr);
+      const TW = (X + 2 * RAIL) * scale, TH = (Y + 2 * RAIL) * scale;
       const wood = c.createLinearGradient(0, 0, 0, TH);
-      wood.addColorStop(0, '#7b3f1d');
-      wood.addColorStop(0.5, '#5a2d12');
-      wood.addColorStop(1, '#3e1f0c');
-      c.fillStyle = wood;
-      roundRect(c, 0, 0, TW, TH, 26); c.fill();
-
-      // Tuch
-      const cloth = c.createRadialGradient(TW / 2, TH / 2, 50, TW / 2, TH / 2, TW / 1.6);
-      cloth.addColorStop(0, '#2f8f5b');
-      cloth.addColorStop(1, '#1d5e3a');
-      c.fillStyle = cloth;
-      c.fillRect(RAIL, RAIL, W, H);
-
-      // Gummibande (dunkler Rand)
-      c.strokeStyle = 'rgba(0,0,0,0.35)';
-      c.lineWidth = 6;
-      c.strokeRect(RAIL + 3, RAIL + 3, W - 6, H - 6);
-
-      // Diamanten als kleine Sterne
-      c.fillStyle = '#fff6c2';
-      for (let i = 1; i < 8; i++) {
-        star(c, RAIL + i * W / 8, RAIL / 2, 5);
-        star(c, RAIL + i * W / 8, TH - RAIL / 2, 5);
+      wood.addColorStop(0, '#6b3519'); wood.addColorStop(0.5, '#4c2610'); wood.addColorStop(1, '#341a0a');
+      c.fillStyle = wood; roundRect(c, 0, 0, TW, TH, 0.06 * scale); c.fill();
+      // Gummibande
+      const cush = 0.045 * scale;
+      c.fillStyle = '#1f6a8a';
+      c.fillRect(sx(0) - cush, sy(Y) - cush, X * scale + 2 * cush, Y * scale + 2 * cush);
+      // Tuch (blau wie im Turnier)
+      const cloth = c.createRadialGradient(TW / 2, TH / 2, 20, TW / 2, TH / 2, TW / 1.7);
+      cloth.addColorStop(0, '#2b7fae'); cloth.addColorStop(1, '#1b5a80');
+      c.fillStyle = cloth; c.fillRect(sx(0), sy(Y), X * scale, Y * scale);
+      c.strokeStyle = 'rgba(0,0,0,0.25)'; c.lineWidth = 2;
+      c.strokeRect(sx(0), sy(Y), X * scale, Y * scale);
+      // Diamanten (8 × 4 Felder), 8,5 cm hinter der Bandennase
+      c.fillStyle = '#f4f1e1';
+      const dd = 0.085;
+      for (let i = 0; i <= 8; i++) {
+        dia(c, sx(i * X / 8), sy(-dd)); dia(c, sx(i * X / 8), sy(Y + dd));
       }
-      for (let i = 1; i < 4; i++) {
-        star(c, RAIL / 2, RAIL + i * H / 4, 5);
-        star(c, TW - RAIL / 2, RAIL + i * H / 4, 5);
-      }
-
-      // Schnee-Muster im Tuch, ganz dezent
-      c.fillStyle = 'rgba(255,255,255,0.05)';
-      for (let i = 0; i < 70; i++) {
-        c.beginPath();
-        c.arc(RAIL + Math.random() * W, RAIL + Math.random() * H, 1 + Math.random() * 2.5, 0, Math.PI * 2);
-        c.fill();
-      }
+      for (let i = 1; i < 4; i++) { dia(c, sx(-dd), sy(i * Y / 4)); dia(c, sx(X + dd), sy(i * Y / 4)); }
+      // Punkte: Kopf-, Mittel-, Fußpunkt
+      c.fillStyle = 'rgba(255,255,255,0.35)';
+      [[0.71, 0.71], [1.42, 0.71], [2.13, 0.71]].forEach(([x, y]) => { c.beginPath(); c.arc(sx(x), sy(y), 2, 0, 7); c.fill(); });
     }
-
+    function dia(c, x, y) {
+      const s = 0.012 * scale;
+      c.beginPath(); c.moveTo(x, y - s); c.lineTo(x + s * 0.7, y); c.lineTo(x, y + s); c.lineTo(x - s * 0.7, y); c.closePath(); c.fill();
+    }
     function roundRect(c, x, y, w, h, r) {
-      c.beginPath();
-      c.moveTo(x + r, y);
-      c.arcTo(x + w, y, x + w, y + h, r);
-      c.arcTo(x + w, y + h, x, y + h, r);
-      c.arcTo(x, y + h, x, y, r);
-      c.arcTo(x, y, x + w, y, r);
-      c.closePath();
+      c.beginPath(); c.moveTo(x + r, y);
+      c.arcTo(x + w, y, x + w, y + h, r); c.arcTo(x + w, y + h, x, y + h, r);
+      c.arcTo(x, y + h, x, y, r); c.arcTo(x, y, x + w, y, r); c.closePath();
     }
 
-    function star(c, x, y, r) {
-      c.beginPath();
-      for (let i = 0; i < 10; i++) {
-        const a = -Math.PI / 2 + i * Math.PI / 5;
-        const rr = i % 2 === 0 ? r : r * 0.45;
-        c.lineTo(x + Math.cos(a) * rr, y + Math.sin(a) * rr);
-      }
-      c.closePath();
-      c.fill();
+    // ---------- Treffpunkt (Effet / Höhe) ----------
+    function setTip(s, h) {
+      const n = Math.hypot(s, h);
+      if (n > 1) { s /= n; h /= n; }
+      tipSide = s; tipHeight = h;
+      const pct = v => Math.round(Math.abs(v) * 100) + ' %';
+      const parts = [];
+      if (Math.abs(s) >= 0.01) parts.push(pct(s) + (s > 0 ? ' rechts' : ' links'));
+      if (Math.abs(h) >= 0.01) parts.push(pct(h) + (h > 0 ? ' hoch' : ' tief'));
+      document.getElementById('tipText').textContent = parts.length ? parts.join(' · ') : 'Mitte';
+      drawTip();
     }
 
-    // ---------- Eingabe (Zwille) ----------
-    function toLogical(e) {
+    function drawTip() {
+      const w = tipCanvas.width, c = tctx, r = w * 0.46, cx = w / 2, cy = w / 2;
+      c.setTransform(1, 0, 0, 1, 0, 0); c.clearRect(0, 0, w, w);
+      const g = c.createRadialGradient(cx - r * 0.35, cy - r * 0.35, r * 0.1, cx, cy, r);
+      g.addColorStop(0, '#ffffff'); g.addColorStop(1, '#c9c9bd');
+      c.fillStyle = g; c.beginPath(); c.arc(cx, cy, r, 0, 7); c.fill();
+      const lim = r * P.kickLimit;
+      c.setLineDash([6 * dpr, 6 * dpr]); c.strokeStyle = 'rgba(197,48,48,0.7)'; c.lineWidth = 2 * dpr;
+      c.beginPath(); c.arc(cx, cy, lim, 0, 7); c.stroke(); c.setLineDash([]);
+      c.strokeStyle = 'rgba(0,0,0,0.25)'; c.lineWidth = 1 * dpr;
+      c.beginPath(); c.moveTo(cx - r, cy); c.lineTo(cx + r, cy); c.moveTo(cx, cy - r); c.lineTo(cx, cy + r); c.stroke();
+      const px = cx + tipSide * lim, py = cy - tipHeight * lim;
+      c.fillStyle = '#2d64fb'; c.beginPath(); c.arc(px, py, r * 0.17, 0, 7); c.fill();
+      c.strokeStyle = '#ffffff'; c.lineWidth = 2 * dpr; c.stroke();
+    }
+
+    function tipFromEvent(e) {
+      const rect = tipCanvas.getBoundingClientRect();
+      const r = rect.width * 0.46 * P.kickLimit;
+      setTip((e.clientX - rect.left - rect.width / 2) / r, -(e.clientY - rect.top - rect.height / 2) / r);
+    }
+    let tipDrag = false;
+    tipCanvas.addEventListener('pointerdown', e => { tipDrag = true; tipCanvas.setPointerCapture(e.pointerId); tipFromEvent(e); });
+    tipCanvas.addEventListener('pointermove', e => { if (tipDrag) tipFromEvent(e); });
+    tipCanvas.addEventListener('pointerup', () => { tipDrag = false; });
+
+    // ---------- Kraft / Richtung ----------
+    const powerEl = document.getElementById('power');
+    function updatePower() {
+      document.getElementById('powerText').textContent = Number(powerEl.value).toFixed(2).replace('.', ',') + ' m/s';
+    }
+    powerEl.addEventListener('input', updatePower);
+
+    function setAim(deg) {
+      aimPhi = ((deg % 360) + 360) % 360;
+      document.getElementById('aimText').textContent = aimPhi.toFixed(2).replace('.', ',') + '°';
+    }
+
+    // Halten = wiederholen
+    document.querySelectorAll('[data-rot]').forEach(b => {
+      let timer = null, delay = null;
+      const stepRot = () => setAim(aimPhi + Number(b.dataset.rot));
+      const stop = () => { clearTimeout(delay); clearInterval(timer); timer = delay = null; };
+      b.addEventListener('pointerdown', () => {
+        stepRot();
+        delay = setTimeout(() => { timer = setInterval(stepRot, 60); }, 350);
+      });
+      ['pointerup', 'pointerleave', 'pointercancel'].forEach(ev => b.addEventListener(ev, stop));
+    });
+
+    function toTable(e) {
       const rect = canvas.getBoundingClientRect();
-      return {
-        x: (e.clientX - rect.left) / scale - RAIL,
-        y: (e.clientY - rect.top) / scale - RAIL
-      };
+      return { x: (e.clientX - rect.left) / scale - RAIL, y: Y - ((e.clientY - rect.top) / scale - RAIL) };
     }
-
+    let aimDrag = false;
     canvas.addEventListener('pointerdown', e => {
-      if (state !== 'idle' || shotsLeft <= 0) return;
-      canvas.setPointerCapture(e.pointerId);
-      const p = toLogical(e);
-      aim = { sx: p.x, sy: p.y, x: p.x, y: p.y };
-      state = 'aiming';
       ensureAudio();
+      if (state === 'rolling') { playSpeed = playSpeed === 1 ? 4 : 1; return; }
+      if (state !== 'idle') return;
+      aimDrag = true; canvas.setPointerCapture(e.pointerId); aimAt(e);
     });
-
-    canvas.addEventListener('pointermove', e => {
-      if (state !== 'aiming') return;
-      const p = toLogical(e);
-      aim.x = p.x; aim.y = p.y;
-    });
-
-    function aimVector() {
-      // Ziehen weg vom Ziel: Stoßrichtung = Startpunkt − aktueller Punkt
-      const dx = aim.sx - aim.x, dy = aim.sy - aim.y;
-      const len = Math.hypot(dx, dy);
-      const power = Math.min(len / 320, 1);
-      return { dx: len ? dx / len : 0, dy: len ? dy / len : 0, power };
+    canvas.addEventListener('pointermove', e => { if (aimDrag) aimAt(e); });
+    canvas.addEventListener('pointerup', () => { aimDrag = false; });
+    canvas.addEventListener('pointercancel', () => { aimDrag = false; });
+    function aimAt(e) {
+      const p = toTable(e), c = pos[0];
+      if (Math.hypot(p.x - c[0], p.y - c[1]) < R) return;
+      setAim(Math.atan2(p.y - c[1], p.x - c[0]) * 180 / Math.PI);
     }
 
-    canvas.addEventListener('pointerup', () => {
-      if (state !== 'aiming') return;
-      const v = aimVector();
-      aim = null;
-      if (v.power < 0.04) { state = 'idle'; return; }
-      shoot(v);
+    window.addEventListener('keydown', e => {
+      if (document.getElementById('nameModal').classList.contains('show')) return;
+      const k = e.shiftKey ? 1 : 0.05;
+      if (e.key === 'ArrowLeft') { setAim(aimPhi + k); e.preventDefault(); }
+      if (e.key === 'ArrowRight') { setAim(aimPhi - k); e.preventDefault(); }
+      if (e.key === ' ') { shoot(); e.preventDefault(); }
     });
-    canvas.addEventListener('pointercancel', () => { aim = null; if (state === 'aiming') state = 'idle'; });
 
-    function shoot(v) {
-      const speed = MAX_SPEED * (0.12 + 0.88 * v.power);
-      cue().vx = v.dx * speed;
-      cue().vy = v.dy * speed;
-      shotsLeft--;
-      shot = { hit: new Set(), cushions: 0, carom: false, present: false };
+    // ---------- Stoß ----------
+    function shoot() {
+      if (state !== 'idle') return;
+      ensureAudio();
+      prev = { pos: pos.map(p => p.slice()), score, inning, series, hs };
+      const K = P.kickLimit;
+      const m0 = performance.now();
+      sim = CP.simulate(pos.map(p => ({ r: p })),
+        { cue: 0, V0: Number(powerEl.value), phi: aimPhi, side: tipSide * K, height: tipHeight * K },
+        { X, Y });
+      const m1 = performance.now();
+      paths = samplePaths(sim);
+      if (MESS) mess.calc = `Stoß: Physik ${(m1 - m0).toFixed(0)} ms, Laufwege ${(performance.now() - m1).toFixed(0)} ms ` +
+        `(${sim.events.length} Ereignisse, ${sim.duration.toFixed(1)} s Lauf)`;
+      tPlay = 0; playSpeed = 1; evIdx = 1;
+      shot = { hits: [], cushions: 0, cushionsAt2nd: null, carom: false };
       state = 'rolling';
-      sfx('cue', v.power);
-      updateHud();
+      sfx('cue', Number(powerEl.value) / 7);
+      document.getElementById('shotInfo').textContent = '';
+      updateButtons();
     }
 
-    // ---------- Physik ----------
-    function step(h) {
-      for (const b of balls) {
-        b.x += b.vx * h;
-        b.y += b.vy * h;
-
-        const sp = Math.hypot(b.vx, b.vy);
-        if (sp > 0) {
-          const ns = Math.max(0, sp - (DECEL + DAMP * sp) * h);
-          const k = ns < 4 ? 0 : ns / sp;
-          b.vx *= k; b.vy *= k;
-        }
-
-        let cushion = false;
-        if (b.x < R)     { b.x = R;     b.vx = Math.abs(b.vx) * CUSHION_E; cushion = true; }
-        if (b.x > W - R) { b.x = W - R; b.vx = -Math.abs(b.vx) * CUSHION_E; cushion = true; }
-        if (b.y < R)     { b.y = R;     b.vy = Math.abs(b.vy) * CUSHION_E; cushion = true; }
-        if (b.y > H - R) { b.y = H - R; b.vy = -Math.abs(b.vy) * CUSHION_E; cushion = true; }
-        if (cushion && b.id === 'cue' && shot && !shot.carom) shot.cushions++;
-        if (cushion && Math.hypot(b.vx, b.vy) > 200) sfx('cushion', Math.hypot(b.vx, b.vy) / MAX_SPEED);
+    function samplePaths(s) {
+      const out = [[], [], []], dt = 0.01;
+      for (let t = 0; t <= s.duration + dt; t += dt) {
+        const st = CP.stateAt(s, Math.min(t, s.duration));
+        st.forEach((b, i) => out[i].push([t, b.r[0], b.r[1]]));
       }
+      return out;
+    }
 
-      for (let i = 0; i < balls.length; i++) {
-        for (let j = i + 1; j < balls.length; j++) {
-          const a = balls[i], b = balls[j];
-          const dx = b.x - a.x, dy = b.y - a.y;
-          const d = Math.hypot(dx, dy);
-          if (d >= 2 * R || d === 0) continue;
-          const nx = dx / d, ny = dy / d;
-          const overlap = 2 * R - d;
-          a.x -= nx * overlap / 2; a.y -= ny * overlap / 2;
-          b.x += nx * overlap / 2; b.y += ny * overlap / 2;
-          const vn = (a.vx - b.vx) * nx + (a.vy - b.vy) * ny;
-          if (vn <= 0) continue;
-          const jmp = vn * (1 + BALL_E) / 2;
-          a.vx -= jmp * nx; a.vy -= jmp * ny;
-          b.vx += jmp * nx; b.vy += jmp * ny;
-          sfx('ball', vn / MAX_SPEED);
-          if (a.id === 'cue' || b.id === 'cue') registerHit(a.id === 'cue' ? b : a);
-        }
+    function handleEvent(ev) {
+      if (ev.type === 'cushion') {
+        if (ev.speed > 0.15) sfx('cushion', ev.speed / 3);
+        if (ev.i === 0 && !shot.carom && shot.hits.length < 2) shot.cushions++;
+        return;
       }
-
-      if (present && shot && !shot.present && Math.hypot(cue().x - present.x, cue().y - present.y) < R + 20) {
-        shot.present = true;
-        shotsLeft++;
-        score += 15;
-        burst(present.x, present.y, ['#ffd700', '#e53e3e', '#ffffff'], 40);
-        floater(present.x, present.y - 30, '🎁 +1 Stoß!', '#ffd700', 34);
-        sfx('present');
-        present = null;
-        updateHud();
+      if (ev.type !== 'ball') return;
+      sfx('ball', ev.speed / 4);
+      if (ev.i !== 0 && ev.j !== 0) return;
+      const other = ev.i === 0 ? ev.j : ev.i;
+      if (shot.hits.includes(other) || shot.hits.length >= 2) return;
+      shot.hits.push(other);
+      if (shot.hits.length === 2) {
+        shot.cushionsAt2nd = shot.cushions;
+        if (shot.cushions >= MODES[mode].need) scorePoint();
       }
     }
 
-    function registerHit(ball) {
-      if (!shot || shot.carom) return;
-      shot.hit.add(ball.id);
-      if (shot.hit.size < 2) return;
-
-      // Karambolage!
+    function scorePoint() {
       shot.carom = true;
-      caroms++;
-      series = Math.min(series + 1, 5);
-      const dreiband = shot.cushions >= 3;
-      let pts = 10 + 5 * shot.cushions;
-      if (dreiband) pts *= 2;
-      pts *= series;
-      score += pts;
-
-      const c = cue();
-      burst(c.x, c.y, dreiband ? ['#ffd700', '#ffffff', '#ff6b6b'] : ['#ffffff', '#bde3ff', '#ffd700'], dreiband ? 90 : 45);
-      let label = dreiband ? `⭐ DREIBAND! +${pts}` : `KARAMBOLAGE! +${pts}`;
-      floater(c.x, c.y - 40, label, dreiband ? '#ffd700' : '#ffffff', dreiband ? 44 : 36);
-      if (series > 1) floater(c.x, c.y + 10, `Serie x${series} 🔥`, '#ff6b6b', 30);
-      sfx(dreiband ? 'dreiband' : 'carom');
+      score++; series++; hs = Math.max(hs, series);
+      const b = shown[0];
+      const big = shot.cushions >= 5;
+      burst(b.r[0], b.r[1], big ? ['#ffd700', '#ffffff', '#ff6b6b'] : ['#ffffff', '#bde3ff', '#ffd700'], big ? 90 : 50);
+      floater(b.r[0], b.r[1] + 0.12, big ? `⭐ ${shot.cushions} Banden!` : 'Punkt!', '#ffd700', big ? 44 : 38);
+      if (series >= 3) floater(b.r[0], b.r[1] + 0.03, `Serie ${series} 🔥`, '#ff6b6b', 30);
+      sfx(big ? 'big' : 'carom');
       updateHud();
     }
 
-    function allStopped() {
-      return balls.every(b => b.vx === 0 && b.vy === 0);
-    }
-
-    function endOfShot() {
-      if (!shot.carom) {
-        if (series > 1) floater(cue().x, cue().y - 40, 'Serie gerissen', '#a0aec0', 28);
-        series = 0;
-      }
-      shot = null;
-      if (!present) placePresent();
-      updateHud();
-      if (shotsLeft <= 0) {
-        state = 'over';
-        setTimeout(gameOver, 900);
+    function finishShot() {
+      pos = sim.snaps[sim.snaps.length - 1].balls.map(b => [b.r[0], b.r[1]]);
+      const names = shot.hits.map(i => STYLE[i].name);
+      let info;
+      if (shot.carom) {
+        info = `✔ ${names.join(' → ')} · ${shot.cushionsAt2nd} Bande${shot.cushionsAt2nd === 1 ? '' : 'n'} vor dem 2. Ball`;
+      } else if (shot.hits.length === 2) {
+        info = `✘ Beide Bälle, aber nur ${shot.cushionsAt2nd} Bande${shot.cushionsAt2nd === 1 ? '' : 'n'} vorher`;
+      } else if (shot.hits.length === 1) {
+        info = `✘ Nur ${names[0]} getroffen · ${shot.cushions} Banden`;
       } else {
-        state = 'idle';
+        info = `✘ Kein Ball getroffen · ${shot.cushions} Banden`;
       }
+      document.getElementById('shotInfo').textContent = info;
+
+      // Bälle frozen? → neu aufstellen (vereinfacht: Anfangsstellung)
+      if (frozen()) {
+        pos = START.map(p => p.slice());
+        floater(1.42, 0.9, 'Bälle frozen – neu aufgestellt', '#ffffff', 30);
+      }
+      shown = null;
+
+      if (!shot.carom) {
+        if (series >= 2) floater(pos[0][0], pos[0][1] + 0.1, `Serie ${series} beendet`, '#a0aec0', 28);
+        series = 0;
+        if (MODES[mode].ranked && inning >= INNINGS) {
+          state = 'over'; updateHud(); updateButtons();
+          setTimeout(gameOver, 1200);
+          return;
+        }
+        inning++;
+      }
+      state = 'idle';
+      aimAtNearest();
+      updateHud(); updateButtons();
     }
 
-    // ---------- Effekte ----------
-    function burst(x, y, colors, n) {
-      for (let i = 0; i < n; i++) {
-        const a = Math.random() * Math.PI * 2;
-        const s = 80 + Math.random() * 380;
-        particles.push({ x, y, vx: Math.cos(a) * s, vy: Math.sin(a) * s, life: 0.8 + Math.random() * 0.7,
-                         max: 1.5, color: colors[i % colors.length], size: 2 + Math.random() * 4 });
-      }
+    function frozen() {
+      for (let i = 0; i < 3; i++) for (let j = i + 1; j < 3; j++)
+        if (Math.hypot(pos[i][0] - pos[j][0], pos[i][1] - pos[j][1]) < 2 * R + 0.001) return true;
+      return false;
     }
 
-    function floater(x, y, text, color, size) {
-      floaters.push({ x, y, text, color, size, life: 1.6 });
+    function aimAtNearest() {
+      // nach jedem Stoß zunächst auf Rot zielen (wie beim Anstoß)
+      const c = pos[0], b = pos[2];
+      setAim(Math.atan2(b[1] - c[1], b[0] - c[0]) * 180 / Math.PI);
+    }
+
+    function undo() {
+      if (state !== 'idle' || !prev || MODES[mode].ranked) return;
+      ({ score, inning, series, hs } = prev);
+      pos = prev.pos; prev = null; paths = null;
+      updateHud();
+      document.getElementById('shotInfo').textContent = 'Stoß zurückgenommen';
+      updateButtons();
+    }
+
+    function togglePaths() {
+      showPaths = !showPaths;
+      document.getElementById('pathsBtn').textContent = 'Laufwege: ' + (showPaths ? 'an' : 'aus');
+    }
+
+    function updateButtons() {
+      document.getElementById('shootBtn').disabled = state !== 'idle';
+      const u = document.getElementById('undoBtn');
+      u.style.display = MODES[mode].ranked ? 'none' : '';
+      u.disabled = !prev || state !== 'idle';
+    }
+
+    // ---------- Ballorientierung (Punkte auf den Bällen zeigen Drehung) ----------
+    function spinDots(states, dt) {
+      states.forEach((b, i) => {
+        const w = b.w, n = Math.hypot(w[0], w[1], w[2]);
+        if (n < 1e-6) return;
+        const a = n * dt, k = [w[0] / n, w[1] / n, w[2] / n], c = Math.cos(a), s = Math.sin(a);
+        dots[i] = dots[i].map(v => {
+          const kv = k[0] * v[0] + k[1] * v[1] + k[2] * v[2];
+          const cr = [k[1] * v[2] - k[2] * v[1], k[2] * v[0] - k[0] * v[2], k[0] * v[1] - k[1] * v[0]];
+          return [0, 1, 2].map(j => v[j] * c + cr[j] * s + k[j] * kv * (1 - c));
+        });
+      });
     }
 
     // ---------- Zeichnen ----------
@@ -615,236 +593,212 @@
       ctx.setTransform(1, 0, 0, 1, 0, 0);
       ctx.clearRect(0, 0, canvas.width, canvas.height);
       if (tableLayer) ctx.drawImage(tableLayer, 0, 0);
-      ctx.setTransform(scale * dpr, 0, 0, scale * dpr, 0, 0);
-
+      ctx.setTransform(dpr, 0, 0, dpr, 0, 0);
       drawLights(time);
 
-      ctx.save();
-      ctx.translate(RAIL, RAIL);
-
-      if (present) drawPresent(present, time);
-      if (state === 'aiming' && aim) drawAim();
-
-      for (const b of balls) drawBall(b);
+      const balls = shown ? shown.map(b => b.r) : pos;
+      if (showPaths && paths) drawPaths();
+      if (state === 'idle') drawAim();
+      balls.forEach((p, i) => drawBall(p, i));
 
       for (const p of particles) {
         ctx.globalAlpha = Math.max(0, p.life / p.max);
         ctx.fillStyle = p.color;
-        ctx.beginPath();
-        ctx.arc(p.x, p.y, p.size, 0, Math.PI * 2);
-        ctx.fill();
+        ctx.beginPath(); ctx.arc(sx(p.x), sy(p.y), p.size, 0, 7); ctx.fill();
       }
       ctx.globalAlpha = 1;
-
       ctx.textAlign = 'center';
       for (const f of floaters) {
         ctx.globalAlpha = Math.min(1, f.life);
-        ctx.font = `bold ${f.size}px Arial`;
-        ctx.lineWidth = 5;
-        ctx.strokeStyle = 'rgba(0,0,0,0.6)';
-        ctx.strokeText(f.text, f.x, f.y);
-        ctx.fillStyle = f.color;
-        ctx.fillText(f.text, f.x, f.y);
+        ctx.font = `bold ${f.size * scale / 400}px Arial`;
+        ctx.lineWidth = 5; ctx.strokeStyle = 'rgba(0,0,0,0.6)';
+        ctx.strokeText(f.text, sx(f.x), sy(f.y));
+        ctx.fillStyle = f.color; ctx.fillText(f.text, sx(f.x), sy(f.y));
       }
       ctx.globalAlpha = 1;
-      ctx.restore();
     }
 
     function drawLights(time) {
-      // Lichterkette auf der Bande, läuft im Kreis
       const colors = ['#ff4d4d', '#ffd700', '#4dff88', '#4db8ff', '#ff7af5'];
-      const TW = W + 2 * RAIL, TH = H + 2 * RAIL;
+      const TW = (X + 2 * RAIL) * scale, TH = (Y + 2 * RAIL) * scale, m = 0.025 * scale, stp = 0.12 * scale;
       const pts = [];
-      const step = 42;
-      for (let x = 30; x < TW - 30; x += step) pts.push([x, 12]);
-      for (let y = 30; y < TH - 30; y += step) pts.push([TW - 12, y]);
-      for (let x = TW - 30; x > 30; x -= step) pts.push([x, TH - 12]);
-      for (let y = TH - 30; y > 30; y -= step) pts.push([12, y]);
-      const phase = Math.floor(time / 180);
+      for (let x = 2 * m; x < TW - 2 * m; x += stp) pts.push([x, m]);
+      for (let y = 2 * m; y < TH - 2 * m; y += stp) pts.push([TW - m, y]);
+      for (let x = TW - 2 * m; x > 2 * m; x -= stp) pts.push([x, TH - m]);
+      for (let y = TH - 2 * m; y > 2 * m; y -= stp) pts.push([m, y]);
+      const phase = Math.floor(time / 220);
       pts.forEach(([x, y], i) => {
         const on = (i + phase) % 3 !== 0;
         ctx.fillStyle = colors[i % colors.length];
-        ctx.globalAlpha = on ? 1 : 0.25;
-        ctx.beginPath();
-        ctx.arc(x, y, on ? 5 : 4, 0, Math.PI * 2);
-        ctx.fill();
+        ctx.globalAlpha = on ? 0.95 : 0.2;
+        ctx.beginPath(); ctx.arc(x, y, (on ? 0.009 : 0.007) * scale, 0, 7); ctx.fill();
       });
       ctx.globalAlpha = 1;
     }
 
-    function drawBall(b) {
-      // Schatten
-      ctx.fillStyle = 'rgba(0,0,0,0.3)';
-      ctx.beginPath();
-      ctx.ellipse(b.x + 4, b.y + 5, R, R * 0.85, 0, 0, Math.PI * 2);
-      ctx.fill();
-
-      // Kugel mit Glanz
-      const g = ctx.createRadialGradient(b.x - R * 0.4, b.y - R * 0.4, R * 0.1, b.x, b.y, R);
-      g.addColorStop(0, '#ffffff');
-      g.addColorStop(0.25, b.glow);
-      g.addColorStop(1, b.color);
-      ctx.fillStyle = g;
-      ctx.beginPath();
-      ctx.arc(b.x, b.y, R, 0, Math.PI * 2);
-      ctx.fill();
-
-      if (b.id === 'cue') {
-        // Schneeball-Kristall
-        ctx.strokeStyle = 'rgba(120,170,220,0.7)';
-        ctx.lineWidth = 1.5;
-        for (let i = 0; i < 3; i++) {
-          const a = i * Math.PI / 3;
-          ctx.beginPath();
-          ctx.moveTo(b.x - Math.cos(a) * R * 0.55, b.y - Math.sin(a) * R * 0.55);
-          ctx.lineTo(b.x + Math.cos(a) * R * 0.55, b.y + Math.sin(a) * R * 0.55);
-          ctx.stroke();
-        }
-      } else {
-        // Aufhängung der Christbaumkugel
-        ctx.fillStyle = '#c0c0c0';
-        ctx.fillRect(b.x - 4, b.y - R - 4, 8, 6);
-        ctx.strokeStyle = '#c0c0c0';
-        ctx.lineWidth = 1.5;
-        ctx.beginPath();
-        ctx.arc(b.x, b.y - R - 6, 3, 0, Math.PI * 2);
+    function drawPaths() {
+      const tEnd = state === 'rolling' ? tPlay : Infinity;
+      ctx.lineWidth = Math.max(1.5, 0.004 * scale);
+      paths.forEach((pts, i) => {
+        const a = pts[0], z = pts[pts.length - 1];
+        if (Math.hypot(z[1] - a[1], z[2] - a[2]) < 0.01 && pts.every(p => p[1] === a[1])) return;
+        ctx.strokeStyle = STYLE[i].line;
+        ctx.globalAlpha = state === 'rolling' ? 0.8 : 0.55;
+        ctx.beginPath(); ctx.moveTo(sx(a[1]), sy(a[2]));
+        for (const p of pts) { if (p[0] > tEnd) break; ctx.lineTo(sx(p[1]), sy(p[2])); }
         ctx.stroke();
-        // Zierband
-        ctx.strokeStyle = 'rgba(255,255,255,0.55)';
-        ctx.lineWidth = 2;
-        ctx.beginPath();
-        ctx.ellipse(b.x, b.y + 2, R * 0.95, R * 0.3, 0, 0, Math.PI);
-        ctx.stroke();
-      }
+      });
+      ctx.globalAlpha = 1;
     }
 
-    function drawPresent(p, time) {
-      const bob = Math.sin(time / 250) * 3;
-      const s = 17;
-      ctx.save();
-      ctx.translate(p.x, p.y + bob);
-      ctx.shadowColor = '#ffd700';
-      ctx.shadowBlur = 18 + Math.sin(time / 200) * 8;
-      ctx.fillStyle = '#c53030';
-      ctx.fillRect(-s, -s, 2 * s, 2 * s);
-      ctx.shadowBlur = 0;
-      ctx.fillStyle = '#ffd700';
-      ctx.fillRect(-3, -s, 6, 2 * s);
-      ctx.fillRect(-s, -3, 2 * s, 6);
-      ctx.beginPath();
-      ctx.ellipse(-7, -s - 4, 7, 4, -0.5, 0, Math.PI * 2);
-      ctx.ellipse(7, -s - 4, 7, 4, 0.5, 0, Math.PI * 2);
-      ctx.fill();
-      ctx.restore();
+    function drawBall(p, i) {
+      const x = sx(p[0]), y = sy(p[1]), r = R * scale, st = STYLE[i];
+      ctx.fillStyle = 'rgba(0,0,0,0.28)';
+      ctx.beginPath(); ctx.ellipse(x + r * 0.25, y + r * 0.3, r, r * 0.9, 0, 0, 7); ctx.fill();
+      const g = ctx.createRadialGradient(x - r * 0.4, y - r * 0.4, r * 0.1, x, y, r);
+      g.addColorStop(0, '#ffffff'); g.addColorStop(0.3, st.glow); g.addColorStop(1, st.color);
+      ctx.fillStyle = g; ctx.beginPath(); ctx.arc(x, y, r, 0, 7); ctx.fill();
+      ctx.fillStyle = st.dot;
+      for (const v of dots[i]) {
+        if (v[2] <= 0.05) continue;
+        ctx.globalAlpha = Math.min(1, v[2] * 1.6);
+        ctx.beginPath();
+        ctx.ellipse(x + v[0] * r * 0.92, y - v[1] * r * 0.92, r * 0.17, r * 0.17 * Math.max(0.3, v[2]),
+                    Math.atan2(-v[1], v[0]), 0, 7);
+        ctx.fill();
+      }
+      ctx.globalAlpha = 1;
     }
 
     function drawAim() {
-      const v = aimVector();
-      const c = cue();
-      if (v.power < 0.02) return;
-
-      // Queue hinter dem Spielball
-      const back = 22 + v.power * 90;
-      ctx.strokeStyle = '#d9b382';
-      ctx.lineWidth = 7;
-      ctx.lineCap = 'round';
-      ctx.beginPath();
-      ctx.moveTo(c.x - v.dx * (R + back), c.y - v.dy * (R + back));
-      ctx.lineTo(c.x - v.dx * (R + back + 260), c.y - v.dy * (R + back + 260));
-      ctx.stroke();
-      ctx.strokeStyle = '#2d64fb';
-      ctx.lineWidth = 7;
-      ctx.beginPath();
-      ctx.moveTo(c.x - v.dx * (R + back), c.y - v.dy * (R + back));
-      ctx.lineTo(c.x - v.dx * (R + back + 10), c.y - v.dy * (R + back + 10));
-      ctx.stroke();
-
-      // Ziellinie bis zur ersten Bande, danach kurz reflektiert
-      const hit = rayToCushion(c.x, c.y, v.dx, v.dy);
-      ctx.setLineDash([10, 10]);
-      ctx.strokeStyle = 'rgba(255,255,255,0.75)';
-      ctx.lineWidth = 2.5;
-      ctx.beginPath();
-      ctx.moveTo(c.x, c.y);
-      ctx.lineTo(hit.x, hit.y);
-      ctx.lineTo(hit.x + hit.rx * 140, hit.y + hit.ry * 140);
-      ctx.stroke();
+      const c = pos[0], a = aimPhi * Math.PI / 180, d = [Math.cos(a), Math.sin(a)];
+      // erster Kontakt: Ball (Geisterball) oder Bande
+      let best = Infinity, hitBall = -1;
+      for (let i = 1; i < 3; i++) {
+        const f = [c[0] - pos[i][0], c[1] - pos[i][1]];
+        const fd = f[0] * d[0] + f[1] * d[1];
+        const disc = fd * fd - (f[0] * f[0] + f[1] * f[1] - 4 * R * R);
+        if (disc < 0) continue;
+        const s = -fd - Math.sqrt(disc);
+        if (s > 0 && s < best) { best = s; hitBall = i; }
+      }
+      for (let ax = 0; ax < 2; ax++) {
+        if (Math.abs(d[ax]) < 1e-9) continue;
+        const lim = d[ax] > 0 ? (ax ? Y : X) - R : R;
+        const s = (lim - c[ax]) / d[ax];
+        if (s > 0 && s < best) { best = s; hitBall = -1; }
+      }
+      const gx = c[0] + d[0] * best, gy = c[1] + d[1] * best;
+      ctx.setLineDash([8, 8]); ctx.strokeStyle = 'rgba(255,255,255,0.7)'; ctx.lineWidth = 2;
+      ctx.beginPath(); ctx.moveTo(sx(c[0]), sy(c[1])); ctx.lineTo(sx(gx), sy(gy)); ctx.stroke();
       ctx.setLineDash([]);
-
-      // Kraftanzeige um den Spielball
-      ctx.strokeStyle = v.power > 0.85 ? '#ff4d4d' : '#ffd700';
-      ctx.lineWidth = 5;
-      ctx.beginPath();
-      ctx.arc(c.x, c.y, R + 9, -Math.PI / 2, -Math.PI / 2 + v.power * Math.PI * 2);
-      ctx.stroke();
+      if (hitBall > 0) {
+        ctx.strokeStyle = 'rgba(255,255,255,0.8)'; ctx.lineWidth = 1.5;
+        ctx.beginPath(); ctx.arc(sx(gx), sy(gy), R * scale, 0, 7); ctx.stroke();
+        const o = pos[hitBall], n = [o[0] - gx, o[1] - gy], l = Math.hypot(n[0], n[1]);
+        ctx.strokeStyle = STYLE[hitBall].line; ctx.setLineDash([4, 6]);
+        ctx.beginPath(); ctx.moveTo(sx(o[0]), sy(o[1]));
+        ctx.lineTo(sx(o[0] + n[0] / l * 0.3), sy(o[1] + n[1] / l * 0.3)); ctx.stroke();
+        ctx.setLineDash([]);
+      }
+      // Queue, seitlich versetzt um den Treffpunkt
+      const right = [d[1], -d[0]], off = tipSide * P.kickLimit * R;
+      const p0 = [c[0] - d[0] * (R + 0.03) + right[0] * off, c[1] - d[1] * (R + 0.03) + right[1] * off];
+      const p1 = [p0[0] - d[0] * 1.1, p0[1] - d[1] * 1.1];
+      const grad = ctx.createLinearGradient(sx(p0[0]), sy(p0[1]), sx(p1[0]), sy(p1[1]));
+      grad.addColorStop(0, '#f0e0c0'); grad.addColorStop(0.7, '#c49a6c'); grad.addColorStop(1, '#3b2414');
+      ctx.strokeStyle = grad; ctx.lineCap = 'round'; ctx.lineWidth = Math.max(3, 0.013 * scale);
+      ctx.beginPath(); ctx.moveTo(sx(p0[0]), sy(p0[1])); ctx.lineTo(sx(p1[0]), sy(p1[1])); ctx.stroke();
+      ctx.strokeStyle = '#2d64fb'; ctx.beginPath(); ctx.moveTo(sx(p0[0]), sy(p0[1]));
+      ctx.lineTo(sx(p0[0] - d[0] * 0.012), sy(p0[1] - d[1] * 0.012)); ctx.stroke();
+      ctx.lineCap = 'butt';
     }
 
-    function rayToCushion(x, y, dx, dy) {
-      let t = Infinity, rx = dx, ry = dy;
-      if (dx > 0) { const tt = (W - R - x) / dx; if (tt < t) { t = tt; rx = -dx; ry = dy; } }
-      if (dx < 0) { const tt = (R - x) / dx;     if (tt < t) { t = tt; rx = -dx; ry = dy; } }
-      if (dy > 0) { const tt = (H - R - y) / dy; if (tt < t) { t = tt; rx = dx; ry = -dy; } }
-      if (dy < 0) { const tt = (R - y) / dy;     if (tt < t) { t = tt; rx = dx; ry = -dy; } }
-      return { x: x + dx * t, y: y + dy * t, rx, ry };
+    // ---------- Effekte ----------
+    function burst(x, y, colors, n) {
+      for (let i = 0; i < n; i++) {
+        const a = Math.random() * Math.PI * 2, s = 0.3 + Math.random() * 1.2;
+        particles.push({ x, y, vx: Math.cos(a) * s, vy: Math.sin(a) * s, life: 0.8 + Math.random() * 0.7,
+                         max: 1.5, color: colors[i % colors.length], size: 2 + Math.random() * 4 });
+      }
     }
+    function floater(x, y, text, color, size) { floaters.push({ x, y, text, color, size, life: 1.8 }); }
 
     // ---------- Hauptschleife ----------
-    // Physik mit festem Zeitschritt: gleiche Bahn bei jeder Bildrate (Pi wie Desktop).
-    // Mit variablem Schritt liefen identische Stöße nach ein paar Banden auseinander.
-    const PHYS_H = 1 / 600;
-    let acc = 0;
+    // Messmodus (?mess): Bildrate, Zeichenzeit und Rechenzeit je Stoß, für die Pi-4-Scoreboards
+    const MESS = new URLSearchParams(location.search).has('mess');
+    const mess = { frames: 0, worst: 0, drawMs: 0, since: 0, calc: 'Stoß: noch keiner' };
+    if (MESS) document.getElementById('mess').style.display = 'block';
+    function messFrame(t, dtMs, drawMs) {
+      mess.frames++; mess.drawMs += drawMs;
+      if (dtMs < 1000) mess.worst = Math.max(mess.worst, dtMs);
+      if (t - mess.since < 1000) return;
+      const fps = mess.frames * 1000 / (t - mess.since);
+      document.getElementById('mess').textContent =
+        `${fps.toFixed(0)} Bilder/s · längstes Bild ${mess.worst.toFixed(0)} ms · Zeichnen Ø ${(mess.drawMs / mess.frames).toFixed(1)} ms\n` +
+        `${canvas.width}×${canvas.height} px (dpr ${dpr}) · ${state}\n${mess.calc}`;
+      mess.frames = 0; mess.worst = 0; mess.drawMs = 0; mess.since = t;
+    }
 
     function loop(t) {
+      const dtMs = t - lastT;
       const dt = Math.min((t - lastT) / 1000 || 0, 0.1);
       lastT = t;
-
       if (state === 'rolling') {
-        acc += dt;
-        while (acc >= PHYS_H && state === 'rolling') {
-          step(PHYS_H);
-          acc -= PHYS_H;
-          if (allStopped()) endOfShot();
-        }
-      } else {
-        acc = 0;
+        const before = tPlay;
+        tPlay = Math.min(tPlay + dt * playSpeed, sim.duration + 0.4);
+        const tc = Math.min(tPlay, sim.duration);
+        shown = CP.stateAt(sim, tc);
+        while (evIdx < sim.events.length && sim.events[evIdx].t <= tc) handleEvent(sim.events[evIdx++]);
+        spinDots(shown, Math.min(tPlay, sim.duration) - Math.min(before, sim.duration));
+        if (tPlay >= sim.duration + 0.4) finishShot();
       }
-
-      for (const p of particles) {
-        p.x += p.vx * dt; p.y += p.vy * dt;
-        p.vx *= 0.96; p.vy *= 0.96;
-        p.life -= dt;
-      }
+      for (const p of particles) { p.x += p.vx * dt; p.y += p.vy * dt; p.vx *= 0.95; p.vy *= 0.95; p.life -= dt; }
       particles = particles.filter(p => p.life > 0);
-      for (const f of floaters) { f.y -= 40 * dt; f.life -= dt; }
+      for (const f of floaters) { f.y += 0.08 * dt; f.life -= dt; }
       floaters = floaters.filter(f => f.life > 0);
-
+      const d0 = MESS ? performance.now() : 0;
       draw(t);
+      if (MESS) messFrame(t, dtMs, performance.now() - d0);
       requestAnimationFrame(loop);
     }
 
     // ---------- Spielablauf ----------
+    function selectMode(m) {
+      mode = m;
+      document.querySelectorAll('.mode').forEach(b => b.classList.toggle('sel', b.dataset.mode === m));
+      document.getElementById('scoresMode').textContent = '– ' + MODES[m].name;
+      showHighscores();
+    }
+    document.querySelectorAll('.mode').forEach(b => b.addEventListener('click', () => selectMode(b.dataset.mode)));
+
     function startGame() {
       document.getElementById('overlay').classList.add('hidden');
-      score = 0; shotsLeft = START_SHOTS; series = 0; caroms = 0;
-      particles = []; floaters = [];
-      resetBalls();
-      placePresent();
+      document.getElementById('modeTitle').textContent = MODES[mode].name.replace(' (Training)', '');
+      score = 0; inning = 1; series = 0; hs = 0;
+      particles = []; floaters = []; paths = null; prev = null; shown = null;
+      pos = START.map(p => p.slice());
+      setTip(0, 0);
+      aimAtNearest();
       state = 'idle';
-      updateHud();
+      document.getElementById('shotInfo').textContent = 'Anstoß: Weiß spielt zuerst Rot an (oder Gelb – Hauptsache der Punkt kommt).';
+      updateHud(); updateButtons();
       ensureAudio();
     }
 
     function updateHud() {
+      const ranked = MODES[mode].ranked;
       document.getElementById('score').textContent = score;
-      document.getElementById('shots').textContent = shotsLeft;
+      document.getElementById('inning').textContent = ranked ? `${inning}/${INNINGS}` : inning;
       const s = document.getElementById('series');
-      s.textContent = series > 0 ? 'x' + series : '–';
-      s.classList.toggle('hot', series >= 3);
+      s.textContent = series; s.classList.toggle('hot', series >= 3);
+      document.getElementById('hs').textContent = hs;
+      document.getElementById('gd').textContent = (score / inning).toFixed(3).replace('.', ',');
     }
 
     function gameOver() {
-      document.getElementById('finalScore').textContent = score;
-      document.getElementById('finalCaroms').textContent = caroms;
+      document.getElementById('finalText').innerHTML =
+        `${MODES[mode].name}: <strong>${score}</strong> Punkt${score === 1 ? '' : 'e'} in ${inning} Aufnahmen · HS <strong>${hs}</strong> · GD ${(score / inning).toFixed(3).replace('.', ',')}`;
       const input = document.getElementById('playerNameInput');
       input.value = '';
       document.getElementById('nameModal').classList.add('show');
@@ -857,59 +811,56 @@
         }
       }, 300);
     }
-
     function closeNameModal() {
       document.getElementById('nameModal').classList.remove('show');
       if (typeof Keyboard !== 'undefined') Keyboard.close();
       showOverlay();
     }
-
     function savePlayerName() {
       const name = document.getElementById('playerNameInput').value.trim();
       if (name) saveHighscore(name);
       closeNameModal();
     }
-
-    document.getElementById('playerNameInput').addEventListener('keypress', e => {
-      if (e.key === 'Enter') savePlayerName();
-    });
+    document.getElementById('playerNameInput').addEventListener('keypress', e => { if (e.key === 'Enter') savePlayerName(); });
 
     function showOverlay() {
       document.getElementById('overlayTitle').textContent = '🎄 Nochmal?';
       document.getElementById('overlayText').textContent =
-        `Letzte Runde: ${score} Punkte, ${caroms} Karambolagen. Die Kugeln warten schon!`;
-      document.getElementById('startBtn').textContent = 'Neue Runde 🎱';
-      showHighscores();
+        `Letzte Partie: ${score} Punkte, Höchstserie ${hs}. Der Tisch ist frei!`;
+      document.getElementById('startBtn').textContent = 'Neue Partie 🎱';
+      selectMode(mode);
       document.getElementById('overlay').classList.remove('hidden');
     }
 
-    // ---------- Bestenliste (pro Scoreboard im localStorage) ----------
-    function loadHighscores() {
-      try { return JSON.parse(localStorage.getItem(HS_KEY) || '[]'); } catch (e) { return []; }
+    // ---------- Bestenliste (pro Scoreboard und Disziplin im localStorage) ----------
+    function loadHighscores(m = mode) {
+      try { return JSON.parse(localStorage.getItem(HS_KEY + m) || '[]'); } catch (e) { return []; }
     }
-
     function saveHighscore(name) {
+      if (!MODES[mode].ranked) return;
       const list = loadHighscores();
-      list.push({ name, score, caroms, date: new Date().toLocaleDateString('de-DE') });
-      list.sort((a, b) => b.score - a.score);
+      list.push({ name, score, hs, innings: inning, date: new Date().toLocaleDateString('de-DE') });
+      list.sort((a, b) => b.score - a.score || b.hs - a.hs);
       list.length = Math.min(list.length, 10);
-      localStorage.setItem(HS_KEY, JSON.stringify(list));
+      localStorage.setItem(HS_KEY + mode, JSON.stringify(list));
     }
-
     function showHighscores() {
       const ol = document.getElementById('highscoresList');
       ol.innerHTML = '';
+      if (!MODES[mode].ranked) {
+        const li = document.createElement('li'); li.className = 'empty';
+        li.textContent = 'Training: ohne Aufnahmegrenze, mit „↶ Zurück“ – keine Bestenliste.';
+        ol.appendChild(li); return;
+      }
       const list = loadHighscores();
       if (list.length === 0) {
-        const li = document.createElement('li');
-        li.className = 'empty';
+        const li = document.createElement('li'); li.className = 'empty';
         li.textContent = 'Noch leer – sei der Erste!';
-        ol.appendChild(li);
-        return;
+        ol.appendChild(li); return;
       }
       for (const e of list) {
         const li = document.createElement('li');
-        li.textContent = `${e.name}: ${e.score} (${e.caroms} Karambolagen, ${e.date})`;
+        li.textContent = `${e.name}: ${e.score} Pkt · HS ${e.hs} (${e.date})`;
         ol.appendChild(li);
       }
     }
@@ -922,39 +873,30 @@
       }
       if (audio && audio.state === 'suspended') audio.resume();
     }
-
     function tone(freq, dur, type, vol, delay = 0) {
       if (!audio || !soundOn) return;
       const t0 = audio.currentTime + delay;
-      const o = audio.createOscillator();
-      const g = audio.createGain();
-      o.type = type;
-      o.frequency.setValueAtTime(freq, t0);
-      g.gain.setValueAtTime(vol, t0);
-      g.gain.exponentialRampToValueAtTime(0.0001, t0 + dur);
-      o.connect(g).connect(audio.destination);
-      o.start(t0);
-      o.stop(t0 + dur);
+      const o = audio.createOscillator(), g = audio.createGain();
+      o.type = type; o.frequency.setValueAtTime(freq, t0);
+      g.gain.setValueAtTime(vol, t0); g.gain.exponentialRampToValueAtTime(0.0001, t0 + dur);
+      o.connect(g).connect(audio.destination); o.start(t0); o.stop(t0 + dur);
     }
-
     let lastClick = 0;
     function sfx(kind, strength = 0.5) {
       if (!audio || !soundOn) return;
       const now = audio.currentTime;
       switch (kind) {
-        case 'cue':     tone(180, 0.08, 'triangle', 0.25 + strength * 0.3); break;
+        case 'cue': tone(180, 0.08, 'triangle', 0.2 + Math.min(strength, 1) * 0.3); break;
         case 'ball':
           if (now - lastClick < 0.03) return;
           lastClick = now;
-          tone(1200, 0.05, 'square', Math.min(0.25, 0.05 + strength * 0.5));
+          tone(1400, 0.04, 'square', Math.min(0.25, 0.04 + strength * 0.4));
           break;
-        case 'cushion': tone(120, 0.07, 'sine', Math.min(0.2, strength * 0.4)); break;
-        case 'carom':   [523, 659, 784].forEach((f, i) => tone(f, 0.18, 'triangle', 0.18, i * 0.08)); break;
-        case 'dreiband':[523, 659, 784, 1047, 1319].forEach((f, i) => tone(f, 0.22, 'triangle', 0.2, i * 0.07)); break;
-        case 'present': [880, 1175, 1568].forEach((f, i) => tone(f, 0.15, 'sine', 0.18, i * 0.06)); break;
+        case 'cushion': tone(110, 0.08, 'sine', Math.min(0.25, 0.05 + strength * 0.3)); break;
+        case 'carom': [523, 659, 784].forEach((f, i) => tone(f, 0.18, 'triangle', 0.18, i * 0.08)); break;
+        case 'big': [523, 659, 784, 1047, 1319].forEach((f, i) => tone(f, 0.22, 'triangle', 0.2, i * 0.07)); break;
       }
     }
-
     function toggleSound() {
       soundOn = !soundOn;
       document.getElementById('soundBtn').textContent = soundOn ? '🔊' : '🔇';
@@ -966,16 +908,14 @@
       if (window.history.length > 1) window.history.back();
       else window.location.href = '/';
     }
-
     function createSnow() {
       const snow = document.getElementById('snow');
-      for (let i = 0; i < 40; i++) {
+      for (let i = 0; i < 30; i++) {
         const f = document.createElement('div');
-        f.className = 'flake';
-        f.textContent = '❄';
+        f.className = 'flake'; f.textContent = '❄';
         f.style.left = Math.random() * 100 + 'vw';
-        f.style.fontSize = (0.6 + Math.random() * 1.2) + 'rem';
-        f.style.animationDuration = (8 + Math.random() * 12) + 's';
+        f.style.fontSize = (0.6 + Math.random() * 1.1) + 'rem';
+        f.style.animationDuration = (9 + Math.random() * 12) + 's';
         f.style.animationDelay = (-Math.random() * 20) + 's';
         snow.appendChild(f);
       }
@@ -983,12 +923,13 @@
 
     // ---------- Start ----------
     createSnow();
-    resetBalls();
-    placePresent();
+    selectMode('dreiband');
+    setTip(0, 0);
+    updatePower();
+    aimAtNearest();
     resize();
     window.addEventListener('resize', resize);
-    showHighscores();
-    updateHud();
+    updateHud(); updateButtons();
     requestAnimationFrame(loop);
   </script>
 </body>
