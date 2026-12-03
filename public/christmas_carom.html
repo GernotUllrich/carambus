@@ -3,19 +3,23 @@
 <head>
   <meta charset="UTF-8">
   <meta name="viewport" content="width=device-width, initial-scale=1.0, user-scalable=no">
-  <title>Weihnachts-Dreiband</title>
+  <title>Weihnachts-Challenge</title>
   <!--
-    Weihnachts-Dreiband (Dezember 2026) — läuft auf den Scoreboards, eingeblendet über
+    Weihnachts-Challenge (Dezember 2026) — läuft auf den Scoreboards, eingeblendet über
     locations/scoreboard_welcome.html.erb nur im Dezember. Statische Seite: Touch/Maus,
-    Bestenliste pro Gerät in localStorage, Namenseingabe über /onscreen-keyboard.js.
+    Spieler aus der Vereinsliste wählen (?location=<md5> aus dem Link der Welcome-Seite,
+    Liste wie auf der Scoreboard-Detailseite). Ergebnisse vereinsweit auf dem Server
+    (/api/christmas_challenge, Tabelle christmas_challenge_results).
 
     Physik: /carom_physics.js — JavaScript-Port des pooltool-Kerns in der Einstellung von
     carom_sim (heimtisch_gu_v_kamera): Gleiten/Rollen/Effet, Squirt, Throw, Mathavan-Bande.
-    Tisch: Match-Billard 2,84 × 1,42 m, Bälle 61,5 mm.
+    Tisch: Match-Billard 2,84 × 1,42 m oder kleiner Tisch 2,10 × 1,05 m, Bälle 61,5 mm.
 
-    Spiel: 10 Aufnahmen, gespielt wird mit Weiß. Wer punktet, bleibt am Tisch (Serie).
-    Disziplinen Dreiband / Einband / Freie Partie mit eigener Bestenliste; Training ohne
-    Aufnahmegrenze mit „Nochmal aufstellen“ (letzten Stoß wiederholen).
+    Spiel: 10 Aufnahmen, gespielt wird mit Weiß. Wer punktet, bleibt am Tisch (Serie);
+    progressive Wertung (n-ter Punkt der Serie zählt n, nach 5 neuer Anstoß), nach Fehlstoß
+    bis zu 2 Wiederholungen. 6 Challenges (Dreiband / Einband / Freie Partie × 2 Tischgrößen),
+    jede einmal je Spieler und Saison; Gesamtwertung mit Match-Billard doppelt. Training ohne
+    Aufnahmegrenze, mit freiem Aufstellen und „Nochmal aufstellen“ (letzten Stoß wiederholen).
     Messmodus: christmas_carom.html?mess zeigt Bildrate, Zeichenzeit und Rechenzeit je Stoß.
   -->
   <style>
@@ -99,6 +103,9 @@
     .scores li { margin-bottom: 0.4vh; }
     .scores li:first-child { color: #ffd700; font-weight: bold; }
     .scores .empty { opacity: 0.7; font-style: italic; }
+    .scores .total-head { margin-top: 2.5vh; }
+    .scores .note { font-size: 0.6em; opacity: 0.75; }
+    .modal-content .msg { color: #ffb4b4; min-height: 1.4em; }
 
     .modal {
       position: fixed; inset: 0; z-index: 100; background: rgba(0, 0, 0, 0.7);
@@ -111,46 +118,18 @@
     }
     .modal-content h2 { font-size: 2rem; color: #ffd700; margin-bottom: 1vh; }
     .modal-content p { font-size: 1.3rem; margin-bottom: 1vh; }
-    .modal-content input {
-      width: 100%; font-size: 1.6rem; padding: 10px; border-radius: 8px; border: 2px solid #ffd700;
-      margin: 1vh 0 2vh; text-align: center;
-    }
     .modal-buttons { display: flex; gap: 2vw; justify-content: center; }
 
-    /* Bildschirmtastatur (wie christmas_game.html) */
-    .keyboard { z-index: 9999999; }
-    @font-face {
-      font-family: 'Material Icons'; font-style: normal; font-weight: 400;
-      src: url(https://fonts.gstatic.com/s/materialicons/v129/flUhRq6tzZclQEJ-Vdg-IuiaDsNc.woff2) format('woff2');
+    /* Spielerauswahl: Knöpfe statt Tastatur, blättern statt scrollen (wie _player_pager) */
+    .modal-content.wide { width: min(96vw, 1200px); }
+    .player-grid { display: flex; flex-wrap: wrap; gap: 0.6vw; justify-content: center; margin: 1vh 0; }
+    .player-group { width: 100%; text-align: left; opacity: 0.7; font-size: 1rem; margin-top: 0.6vh; }
+    .player-choice {
+      background: rgba(255, 255, 255, 0.1); color: #ffffff; border: 2px solid rgba(255, 255, 255, 0.35);
+      border-radius: 10px; padding: 0.8vh 1vw; font-size: clamp(0.85rem, 1.4vw, 1.4rem); cursor: pointer;
     }
-    .material-icons {
-      font-family: 'Material Icons'; font-weight: normal; font-style: normal; font-size: 24px; line-height: 1;
-      display: inline-block; white-space: nowrap; direction: ltr;
-      -webkit-font-feature-settings: 'liga'; -webkit-font-smoothing: antialiased;
-    }
-    .keyboard {
-      position: fixed; left: 0; bottom: 0; width: 100%; padding: 5px 0; background: #171333;
-      box-shadow: 0 0 50px rgba(0, 0, 0, 0.5); user-select: none; transition: bottom 0.4s;
-    }
-    .keyboard--hidden { bottom: -100%; }
-    .keyboard__keys { text-align: center; }
-    .keyboard__key {
-      height: 45px; width: 6%; max-width: 90px; margin: 3px; border-radius: 4px; border: none;
-      background: rgba(255, 255, 255, 0.2); color: #ffffff; font-size: 1.05rem; outline: none; cursor: pointer;
-      display: inline-flex; align-items: center; justify-content: center; vertical-align: top; padding: 0;
-      -webkit-tap-highlight-color: transparent; position: relative;
-    }
-    .keyboard__key:active { background: rgba(255, 255, 255, 0.12); }
-    .keyboard__key--wide { width: 15% !important; }
-    .keyboard__key--extra-wide { width: 36%; max-width: 500px; }
-    .keyboard__key--activatable::after {
-      content: ''; top: 10px; right: 10px; position: absolute; width: 8px; height: 8px;
-      background: rgba(0, 0, 0, 0.4); border-radius: 50%;
-    }
-    .keyboard__key--active::after { background: #2d64fb; }
-    .keyboard__key--dark { background: #2d64fb; color: #311261; }
-    .hide-me { display: none; }
-    .backspace-btn { width: 200px !important; margin-left: 0 !important; margin-right: 3px !important; }
+    .player-choice.sel { border-color: #ffd700; background: rgba(255, 215, 0, 0.25); }
+    .player-pager { display: flex; gap: 2vw; justify-content: center; align-items: center; margin-bottom: 1vh; }
 
     @media (max-width: 800px) { .panel { grid-template-columns: 1fr; } }
   </style>
@@ -161,7 +140,7 @@
   <div class="app">
     <div class="topbar">
       <button class="btn secondary" onclick="goBack()">← Scoreboard</button>
-      <div class="title">🎄 Weihnachts-<span id="modeTitle">Dreiband</span> 🎄</div>
+      <div class="title">🎄 Weihnachts-Challenge · <span id="modeTitle">Dreiband</span></div>
       <div class="stats">
         <div class="stat"><div class="stat-label">Punkte</div><div class="stat-value" id="score">0</div></div>
         <div class="stat"><div class="stat-label">Aufnahme</div><div class="stat-value" id="inning">1</div></div>
@@ -211,12 +190,15 @@
   <div class="overlay" id="overlay">
     <div class="panel">
       <div>
-        <h1 id="overlayTitle">🎄 Weihnachts-Dreiband</h1>
+        <h1 id="overlayTitle">🎄 Weihnachts-Challenge</h1>
         <p id="overlayText">Echte Karambol-Physik vom Simulator: Effet, Squirt, Throw und eine Bande, die bei hohem Tempo flacher kommt.</p>
         <ul>
-          <li>⚪ Du spielst <strong>Weiß</strong>, 10 Aufnahmen. Wer punktet, bleibt dran.</li>
+          <li>🏆 6 Challenges: drei Disziplinen auf zwei Tischgrößen – jede darfst du <strong>einmal</strong> spielen. In der Gesamtwertung zählt das Match-Billard doppelt.</li>
+          <li>⚪ Du spielst <strong>Weiß</strong>, 10 Aufnahmen. Wer punktet, bleibt dran: der 1. Punkt der Serie zählt 1, der 2. zählt 2 … der 5. zählt 5 – dann Feuerwerk und neuer Anstoß.</li>
+          <li>✘ Fehlstoß: Stoß bis zu 2-mal wiederholen, danach neuer Anstoß und nächste Aufnahme.</li>
           <li>🎯 Treffpunkt auf dem Ball rechts antippen: Effet und Höhe (Rand = Kicksgrenze).</li>
           <li>↻ Richtung auf dem Tisch, fein mit den Pfeilen. Die Ziellinie zeigt die Queue-Richtung, ohne Squirt!</li>
+          <li>✋ Training: Bälle antippen und ziehen = frei aufstellen.</li>
         </ul>
         <div class="modes" id="tables">
           <button class="btn table" data-table="match">Match-Billard 2,84 × 1,42</button>
@@ -229,13 +211,15 @@
           <button class="btn mode" data-mode="training">Training (Dreiband)</button>
         </div>
         <div class="actions">
-          <button class="btn green big" onclick="startGame()" id="startBtn">Anstoß! 🎱</button>
+          <button class="btn green big" onclick="requestStart()" id="startBtn">Anstoß! 🎱</button>
           <button class="btn secondary big" onclick="goBack()">Zurück</button>
         </div>
       </div>
       <div class="scores">
         <h2>🏆 Bestenliste <span id="scoresMode"></span></h2>
         <ol id="highscoresList"></ol>
+        <h2 class="total-head">🎄 Gesamtwertung <span class="note">(Match-Billard ×2)</span></h2>
+        <ol id="totalList"></ol>
       </div>
     </div>
   </div>
@@ -243,18 +227,18 @@
   <!-- Namenseingabe -->
   <div class="modal" id="nameModal">
     <div class="modal-content">
-      <h2>🎉 Ho ho ho!</h2>
+      <h2 id="nameTitle">🎄 Wer spielt?</h2>
       <p id="finalText"></p>
-      <p>Dein Name für die Bestenliste:</p>
-      <input type="text" id="playerNameInput" class="p-input--bonus" placeholder="Dein Name" maxlength="20">
+      <div class="player-grid" id="playerGrid"></div>
+      <div class="player-pager" id="playerPager"></div>
+      <p class="msg" id="nameMsg"></p>
       <div class="modal-buttons">
-        <button class="btn secondary" onclick="closeNameModal()">Abbrechen</button>
-        <button class="btn green" onclick="savePlayerName()">Speichern</button>
+        <button class="btn secondary" id="nameCancel" onclick="closeNameModal()">Abbrechen</button>
+        <button class="btn green" id="nameOk" onclick="nameOk()">Anstoß! 🎱</button>
       </div>
     </div>
   </div>
 
-  <script src="/onscreen-keyboard.js"></script>
   <script src="/carom_physics.js"></script>
   <script>
     const CP = window.CaromPhysics;
@@ -270,7 +254,10 @@
     const R = P.R;
     const RAIL = 0.15;                           // gezeichnete Bande samt Holz
     const INNINGS = 10;
-    const HS_KEY = 'christmasDreibandHighscores_';
+    const API = '/api/christmas_challenge';
+    const LOCATION = new URLSearchParams(location.search).get('location') || '';
+    const SERIES_MAX = 5;                              // 5. Punkt einer Serie: Feuerwerk, neuer Anstoß
+    const RETRIES = 2;                                 // Wiederholungen nach Fehlstoß
     const MODES = {
       dreiband: { name: 'Dreiband', need: 3, ranked: true },
       einband:  { name: 'Einband', need: 1, ranked: true },
@@ -301,7 +288,7 @@
     let state = 'over';                            // idle | rolling | over
     let sim = null, tPlay = 0, playSpeed = 1, evIdx = 0, paths = null, showPaths = true;
     let shot = null;
-    let score = 0, inning = 1, series = 0, hs = 0;
+    let score = 0, inning = 1, series = 0, hs = 0, retries = 0;
     let dots = [0, 1, 2].map(() => [[0, 0, 1], [0, 0, -1], [1, 0, 0]]);
     let particles = [], floaters = [];
     let soundOn = true, lastT = 0;
@@ -432,16 +419,31 @@
       const rect = canvas.getBoundingClientRect();
       return { x: (e.clientX - rect.left) / scale - RAIL, y: Y - ((e.clientY - rect.top) / scale - RAIL) };
     }
-    let aimDrag = false;
+    let aimDrag = false, ballDrag = -1;
     canvas.addEventListener('pointerdown', e => {
       ensureAudio();
       if (state === 'rolling') { playSpeed = playSpeed === 1 ? 4 : 1; return; }
       if (state !== 'idle') return;
-      aimDrag = true; canvas.setPointerCapture(e.pointerId); aimAt(e);
+      canvas.setPointerCapture(e.pointerId);
+      if (!MODES[mode].ranked) {
+        // Training: Ball antippen und ziehen = frei aufstellen (Fangradius großzügig für Finger)
+        const p = toTable(e);
+        const d = pos.map(b => Math.hypot(p.x - b[0], p.y - b[1]));
+        const i = d.indexOf(Math.min(...d));
+        if (d[i] < 2.5 * R) { ballDrag = i; return; }
+      }
+      aimDrag = true; aimAt(e);
     });
-    canvas.addEventListener('pointermove', e => { if (aimDrag) aimAt(e); });
-    canvas.addEventListener('pointerup', () => { aimDrag = false; });
-    canvas.addEventListener('pointercancel', () => { aimDrag = false; });
+    canvas.addEventListener('pointermove', e => { if (ballDrag >= 0) placeBall(e); else if (aimDrag) aimAt(e); });
+    canvas.addEventListener('pointerup', () => { aimDrag = false; ballDrag = -1; });
+    canvas.addEventListener('pointercancel', () => { aimDrag = false; ballDrag = -1; });
+    function placeBall(e) {
+      const p = toTable(e);
+      const x = Math.min(X - R, Math.max(R, p.x)), y = Math.min(Y - R, Math.max(R, p.y));
+      // nicht in einen anderen Ball hinein
+      if (pos.some((b, j) => j !== ballDrag && Math.hypot(x - b[0], y - b[1]) < 2 * R + 0.002)) return;
+      pos[ballDrag] = [x, y]; paths = null;
+    }
     function aimAt(e) {
       const p = toTable(e), c = pos[0];
       if (Math.hypot(p.x - c[0], p.y - c[1]) < R) return;
@@ -460,7 +462,7 @@
     function shoot() {
       if (state !== 'idle') return;
       ensureAudio();
-      prev = { pos: pos.map(p => p.slice()), score, inning, series, hs,
+      prev = { pos: pos.map(p => p.slice()), score, inning, series, hs, retries,
                aim: aimPhi, side: tipSide, height: tipHeight, power: powerEl.value };
       const K = P.kickLimit;
       const m0 = performance.now();
@@ -472,7 +474,7 @@
       if (MESS) mess.calc = `Stoß: Physik ${(m1 - m0).toFixed(0)} ms, Laufwege ${(performance.now() - m1).toFixed(0)} ms ` +
         `(${sim.events.length} Ereignisse, ${sim.duration.toFixed(1)} s Lauf)`;
       tPlay = 0; playSpeed = 1; evIdx = 1;
-      shot = { hits: [], cushions: 0, cushionsAt2nd: null, carom: false };
+      shot = { hits: [], cushions: 0, carom: false };
       state = 'rolling';
       sfx('cue', Number(powerEl.value) / 7);
       document.getElementById('shotInfo').textContent = '';
@@ -501,20 +503,21 @@
       if (shot.hits.includes(other) || shot.hits.length >= 2) return;
       shot.hits.push(other);
       if (shot.hits.length === 2) {
-        shot.cushionsAt2nd = shot.cushions;
         if (shot.cushions >= MODES[mode].need) scorePoint();
       }
     }
 
+    // progressiv: der n-te Punkt einer Serie zählt n
     function scorePoint() {
       shot.carom = true;
-      score++; series++; hs = Math.max(hs, series);
+      series++; score += series; hs = Math.max(hs, series);
       const b = shown[0];
-      const big = shot.cushions >= 5;
-      burst(b.r[0], b.r[1], big ? ['#ffd700', '#ffffff', '#ff6b6b'] : ['#ffffff', '#bde3ff', '#ffd700'], big ? 90 : 50);
-      floater(b.r[0], b.r[1] + 0.12, big ? `⭐ ${shot.cushions} Banden!` : 'Punkt!', '#ffd700', big ? 44 : 38);
-      if (series >= 3) floater(b.r[0], b.r[1] + 0.03, `Serie ${series} 🔥`, '#ff6b6b', 30);
-      sfx(big ? 'big' : 'carom');
+      const full = series >= SERIES_MAX;
+      burst(b.r[0], b.r[1], full ? ['#ffd700', '#ffffff', '#ff6b6b'] : ['#ffffff', '#bde3ff', '#ffd700'], full ? 120 : 50);
+      if (full) { burst(b.r[0] - 0.3, b.r[1] + 0.2, ['#4dff88', '#4db8ff', '#ff7af5'], 80); burst(b.r[0] + 0.3, b.r[1] - 0.1, ['#ffd700', '#ff4d4d'], 80); }
+      floater(b.r[0], b.r[1] + 0.12, full ? `🎆 ${SERIES_MAX}er-Serie! +${series}` : `+${series}`, '#ffd700', full ? 44 : 38);
+      if (series >= 2 && !full) floater(b.r[0], b.r[1] + 0.03, `Serie ${series} 🔥`, '#ff6b6b', 30);
+      sfx(full ? 'big' : 'carom');
       updateHud();
     }
 
@@ -523,15 +526,14 @@
       const names = shot.hits.map(i => STYLE[i].name);
       let info;
       if (shot.carom) {
-        info = `✔ ${names.join(' → ')} · ${shot.cushionsAt2nd} Bande${shot.cushionsAt2nd === 1 ? '' : 'n'} vor dem 2. Ball`;
+        info = `✔ ${names.join(' → ')} · ${series}. Punkt der Serie: +${series}`;
       } else if (shot.hits.length === 2) {
-        info = `✘ Beide Bälle, aber nur ${shot.cushionsAt2nd} Bande${shot.cushionsAt2nd === 1 ? '' : 'n'} vorher`;
+        info = '✘ Beide Bälle, aber zu wenig Banden';
       } else if (shot.hits.length === 1) {
-        info = `✘ Nur ${names[0]} getroffen · ${shot.cushions} Banden`;
+        info = `✘ Nur ${names[0]} getroffen`;
       } else {
-        info = `✘ Kein Ball getroffen · ${shot.cushions} Banden`;
+        info = '✘ Kein Ball getroffen';
       }
-      document.getElementById('shotInfo').textContent = info;
 
       // Bälle frozen? → neu aufstellen (vereinfacht: Anfangsstellung)
       if (frozen()) {
@@ -540,17 +542,47 @@
       }
       shown = null;
 
-      if (!shot.carom) {
+      if (shot.carom) {
+        retries = 0;
+        saveProgress(false);
+        if (series >= SERIES_MAX) return endSeries(info + ' · Serie komplett – neuer Anstoß');
+      } else if (retries < RETRIES) {
+        // Fehlstoß: Lage und Einstellungen vor dem Stoß, Serie läuft weiter
+        retries++;
+        pos = prev.pos.map(p => p.slice()); paths = null;
+        dots = [0, 1, 2].map(() => [[0, 0, 1], [0, 0, -1], [1, 0, 0]]);
+        setAim(prev.aim); setTip(prev.side, prev.height);
+        powerEl.value = prev.power; updatePower();
+        document.getElementById('shotInfo').textContent = `${info} – Wiederholung ${retries} von ${RETRIES}`;
+        state = 'idle';
+        updateHud(); updateButtons();
+        return;
+      } else {
         if (series >= 2) floater(pos[0][0], pos[0][1] + 0.1, `Serie ${series} beendet`, '#a0aec0', 28);
-        series = 0;
-        if (MODES[mode].ranked && inning >= INNINGS) {
-          state = 'over'; updateHud(); updateButtons();
-          setTimeout(gameOver, 1200);
-          return;
-        }
-        inning++;
+        return endSeries(info + ' – neuer Anstoß');
       }
+      document.getElementById('shotInfo').textContent = info;
       state = 'idle';
+      aimAtNearest();
+      updateHud(); updateButtons();
+    }
+
+    // Serie vorbei (5 Punkte oder dritter Fehlstoß): Anfangsstellung, nächste Aufnahme
+    function endSeries(info) {
+      document.getElementById('shotInfo').textContent = info;
+      series = 0; retries = 0;
+      pos = start(); paths = null;
+      dots = [0, 1, 2].map(() => [[0, 0, 1], [0, 0, -1], [1, 0, 0]]);
+      if (MODES[mode].ranked && inning >= INNINGS) {
+        state = 'over'; updateHud(); updateButtons();
+        saveProgress(true);
+        setTimeout(gameOver, 1200);
+        return;
+      }
+      saveProgress(false);
+      inning++;
+      state = 'idle';
+      setTip(0, 0);
       aimAtNearest();
       updateHud(); updateButtons();
     }
@@ -571,7 +603,7 @@
     // beliebig oft, damit derselbe Stoß mit kleinen Änderungen wiederholt werden kann
     function again() {
       if (state !== 'idle' || !prev || MODES[mode].ranked) return;
-      ({ score, inning, series, hs } = prev);
+      ({ score, inning, series, hs, retries } = prev);
       pos = prev.pos.map(p => p.slice()); paths = null;
       dots = [0, 1, 2].map(() => [[0, 0, 1], [0, 0, -1], [1, 0, 0]]);
       setAim(prev.aim); setTip(prev.side, prev.height);
@@ -801,10 +833,137 @@
     }
     document.querySelectorAll('.table').forEach(b => b.addEventListener('click', () => selectTable(b.dataset.table)));
 
+    // Challenge-Stand: id des Server-Eintrags; null = ohne Wertung (Training, schon gespielt, offline)
+    let challengeId = null, playerName = '', modalPhase = 'start';
+    let pickedPlayer = null, pickerPage = 0;
+    const PICKER_PAGE = 36;   // wie SEITENGROESSE in locations/_player_pager.html.erb
+
+    async function requestStart() {
+      if (!MODES[mode].ranked) { challengeId = null; return startGame(); }
+      if (!board) await loadBoard();   // Liste kam beim Laden der Seite (noch) nicht an
+      openNameModal('start');
+    }
+
+    function challengeLabel() {
+      return `${MODES[mode].name} · ${TABLES[table].name === 'Match' ? 'Match-Billard' : 'kleiner Tisch'}`;
+    }
+
+    function openNameModal(phase) {
+      modalPhase = phase;
+      const ch = challengeLabel();
+      const content = document.querySelector('#nameModal .modal-content');
+      document.getElementById('nameMsg').textContent = '';
+      document.getElementById('nameCancel').style.display = '';
+      document.getElementById('playerGrid').innerHTML = '';
+      document.getElementById('playerPager').innerHTML = '';
+      if (phase === 'start') {
+        content.classList.add('wide');
+        pickedPlayer = null; pickerPage = 0;
+        document.getElementById('nameTitle').textContent = '🎄 Wer spielt?';
+        document.getElementById('finalText').textContent = `Challenge ${ch} – jeder hat einen Versuch. Namen antippen:`;
+        document.getElementById('nameOk').textContent = 'Anstoß! 🎱';
+        document.getElementById('nameOk').disabled = true;
+        const players = (board && board.players) || [];
+        if (players.length === 0) noRating(board ? 'Keine Spielerliste für dieses Scoreboard' : 'Server nicht erreichbar');
+        else drawPicker();
+      } else {
+        content.classList.remove('wide');
+        document.getElementById('nameTitle').textContent = '🎉 Ho ho ho!';
+        document.getElementById('finalText').innerHTML =
+          `${playerName ? playerName + ' – ' : ''}${ch}: <strong>${score}</strong> Punkt${score === 1 ? '' : 'e'} in ${inning} Aufnahmen · HS <strong>${hs}</strong> · GD ${(score / inning).toFixed(3).replace('.', ',')}` +
+          (challengeId ? '' : '<br>(ohne Wertung)');
+        document.getElementById('nameOk').textContent = 'Zur Bestenliste';
+        document.getElementById('nameOk').disabled = false;
+        document.getElementById('nameCancel').style.display = 'none';
+      }
+      document.getElementById('nameModal').classList.add('show');
+    }
+
+    // Namensknöpfe seitenweise (Bildlaufleisten sind am Scoreboard nicht bedienbar)
+    function drawPicker() {
+      const players = board.players, grid = document.getElementById('playerGrid');
+      const pages = Math.ceil(players.length / PICKER_PAGE);
+      grid.innerHTML = '';
+      let group = null;
+      players.slice(pickerPage * PICKER_PAGE, (pickerPage + 1) * PICKER_PAGE).forEach(p => {
+        if (p.group !== group) {
+          group = p.group;
+          const h = document.createElement('div'); h.className = 'player-group'; h.textContent = group;
+          grid.appendChild(h);
+        }
+        const b = document.createElement('button');
+        b.className = 'player-choice' + (pickedPlayer && pickedPlayer.id === p.id ? ' sel' : '');
+        b.textContent = p.name;
+        b.addEventListener('click', () => pickPlayer(p));
+        grid.appendChild(b);
+      });
+      const pager = document.getElementById('playerPager');
+      pager.innerHTML = '';
+      if (pages > 1) {
+        const nav = (label, step) => {
+          const b = document.createElement('button'); b.className = 'btn secondary'; b.textContent = label;
+          b.style.opacity = (pickerPage + step < 0 || pickerPage + step >= pages) ? 0.3 : 1;
+          b.addEventListener('click', () => { pickerPage = Math.min(Math.max(pickerPage + step, 0), pages - 1); drawPicker(); });
+          return b;
+        };
+        const info = document.createElement('span'); info.textContent = `${pickerPage + 1} / ${pages}`;
+        pager.append(nav('‹', -1), info, nav('›', 1));
+      }
+    }
+
+    function pickPlayer(p) {
+      if (modalPhase !== 'start') return;
+      pickedPlayer = p;
+      document.getElementById('nameMsg').textContent = '';
+      document.getElementById('nameOk').textContent = `Anstoß für ${p.name}! 🎱`;
+      document.getElementById('nameOk').disabled = false;
+      drawPicker();
+    }
+
+    // Wertung nicht möglich → nur noch ohne Wertung spielen
+    function noRating(reason) {
+      modalPhase = 'unrated';
+      document.getElementById('nameMsg').textContent = `${reason} – nur ohne Wertung möglich.`;
+      document.getElementById('nameOk').textContent = 'Ohne Wertung spielen';
+      document.getElementById('nameOk').disabled = false;
+    }
+
+    function hideNameModal() {
+      document.getElementById('nameModal').classList.remove('show');
+    }
+    function closeNameModal() {
+      hideNameModal();
+      if (modalPhase === 'end') showOverlay();
+    }
+
+    async function nameOk() {
+      if (modalPhase === 'end') return closeNameModal();
+      if (modalPhase === 'unrated') { challengeId = null; hideNameModal(); return startGame(); }
+      if (!pickedPlayer) return;
+      playerName = pickedPlayer.name;
+      try {
+        const r = await fetch(API, { method: 'POST', headers: { 'Content-Type': 'application/json', 'Accept': 'application/json' },
+          body: JSON.stringify({ player_id: pickedPlayer.id, discipline: mode, table_size: table }) });
+        if (r.status === 201) { challengeId = (await r.json()).id; hideNameModal(); return startGame(); }
+        noRating(r.status === 409 ? `${playerName} hat diese Challenge schon gespielt` : 'Anmeldung fehlgeschlagen');
+      } catch (e) {
+        noRating('Server nicht erreichbar');
+      }
+    }
+
+    // Stand auf dem Server fortschreiben: nach jedem Punkt, jeder Serie und am Ende
+    function saveProgress(finished) {
+      if (!challengeId) return;
+      fetch(`${API}/${challengeId}`, { method: 'PATCH', headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({ score, hs, innings: inning, finished }) }).catch(() => {});
+    }
+
     function startGame() {
       document.getElementById('overlay').classList.add('hidden');
-      document.getElementById('modeTitle').textContent = MODES[mode].name.replace(' (Training)', '');
-      score = 0; inning = 1; series = 0; hs = 0;
+      document.getElementById('modeTitle').textContent = MODES[mode].ranked
+        ? `${MODES[mode].name} · ${TABLES[table].name}${challengeId ? '' : ' (ohne Wertung)'}`
+        : MODES[mode].name;
+      score = 0; inning = 1; series = 0; hs = 0; retries = 0;
       particles = []; floaters = []; paths = null; prev = null; shown = null;
       pos = start();
       setTip(0, 0);
@@ -826,31 +985,8 @@
     }
 
     function gameOver() {
-      document.getElementById('finalText').innerHTML =
-        `${MODES[mode].name}: <strong>${score}</strong> Punkt${score === 1 ? '' : 'e'} in ${inning} Aufnahmen · HS <strong>${hs}</strong> · GD ${(score / inning).toFixed(3).replace('.', ',')}`;
-      const input = document.getElementById('playerNameInput');
-      input.value = '';
-      document.getElementById('nameModal').classList.add('show');
-      setTimeout(() => {
-        input.focus();
-        if (typeof Keyboard !== 'undefined') {
-          Keyboard._setupKeyboard('alfa');
-          Keyboard.selectedElement = input;
-          Keyboard.open('', v => { input.value = v; }, () => {});
-        }
-      }, 300);
+      openNameModal('end');
     }
-    function closeNameModal() {
-      document.getElementById('nameModal').classList.remove('show');
-      if (typeof Keyboard !== 'undefined') Keyboard.close();
-      showOverlay();
-    }
-    function savePlayerName() {
-      const name = document.getElementById('playerNameInput').value.trim();
-      if (name) saveHighscore(name);
-      closeNameModal();
-    }
-    document.getElementById('playerNameInput').addEventListener('keypress', e => { if (e.key === 'Enter') savePlayerName(); });
 
     function showOverlay() {
       document.getElementById('overlayTitle').textContent = '🎄 Nochmal?';
@@ -858,41 +994,42 @@
         `Letzte Partie: ${score} Punkt${score === 1 ? "" : "e"}, Höchstserie ${hs}. Der Tisch ist frei!`;
       document.getElementById('startBtn').textContent = 'Neue Partie 🎱';
       selectMode(mode);
+      loadBoard();
       document.getElementById('overlay').classList.remove('hidden');
     }
 
-    // ---------- Bestenliste (pro Scoreboard und Disziplin im localStorage) ----------
-    const hsKey = m => HS_KEY + m + (table === 'match' ? '' : '_' + table);
-    function loadHighscores(m = mode) {
-      try { return JSON.parse(localStorage.getItem(hsKey(m)) || '[]'); } catch (e) { return []; }
+    // ---------- Bestenlisten und Gesamtwertung (vereinsweit vom Server) ----------
+    let board = null;
+    async function loadBoard() {
+      try {
+        const r = await fetch(`${API}?location=${encodeURIComponent(LOCATION)}`, { headers: { 'Accept': 'application/json' } });
+        board = r.ok ? await r.json() : null;
+      } catch (e) { board = null; }
+      showHighscores();
     }
-    function saveHighscore(name) {
-      if (!MODES[mode].ranked) return;
-      const list = loadHighscores();
-      list.push({ name, score, hs, innings: inning, date: new Date().toLocaleDateString('de-DE') });
-      list.sort((a, b) => b.score - a.score || b.hs - a.hs);
-      list.length = Math.min(list.length, 10);
-      localStorage.setItem(hsKey(mode), JSON.stringify(list));
+    function fillList(ol, rows, text, empty) {
+      ol.innerHTML = '';
+      if (!rows || rows.length === 0) {
+        const li = document.createElement('li'); li.className = 'empty';
+        li.textContent = empty; ol.appendChild(li); return;
+      }
+      for (const e of rows.slice(0, 10)) {
+        const li = document.createElement('li');
+        li.textContent = text(e); ol.appendChild(li);
+      }
     }
     function showHighscores() {
       const ol = document.getElementById('highscoresList');
-      ol.innerHTML = '';
       if (!MODES[mode].ranked) {
-        const li = document.createElement('li'); li.className = 'empty';
-        li.textContent = 'Training: ohne Aufnahmegrenze, mit „↺ Nochmal aufstellen“ – keine Bestenliste.';
-        ol.appendChild(li); return;
+        fillList(ol, null, null, 'Training: ohne Aufnahmegrenze, mit „↺ Nochmal aufstellen“ – keine Bestenliste.');
+      } else if (!board) {
+        fillList(ol, null, null, 'Bestenliste nicht erreichbar.');
+      } else {
+        fillList(ol, board.lists[`${mode}_${table}`],
+          e => `${e.name}: ${e.score} Pkt · HS ${e.hs}${e.finished ? '' : ' ⏳'}`, 'Noch leer – sei der Erste!');
       }
-      const list = loadHighscores();
-      if (list.length === 0) {
-        const li = document.createElement('li'); li.className = 'empty';
-        li.textContent = 'Noch leer – sei der Erste!';
-        ol.appendChild(li); return;
-      }
-      for (const e of list) {
-        const li = document.createElement('li');
-        li.textContent = `${e.name}: ${e.score} Pkt · HS ${e.hs} (${e.date})`;
-        ol.appendChild(li);
-      }
+      fillList(document.getElementById('totalList'), board && board.total,
+        e => `${e.name}: ${e.points} Pkt (${e.played}/6)`, board ? 'Noch niemand gespielt.' : 'Gesamtwertung nicht erreichbar.');
     }
 
     // ---------- Ton (WebAudio, ohne Dateien) ----------
@@ -955,6 +1092,7 @@
     createSnow();
     selectTable(table);
     selectMode('dreiband');
+    loadBoard();
     setTip(0, 0);
     updatePower();
     aimAtNearest();

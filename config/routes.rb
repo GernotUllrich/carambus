@@ -54,6 +54,9 @@ Rails.application.routes.draw do
 
   # API routes
   namespace :api do
+    # Weihnachts-Challenge (public/christmas_carom.html)
+    resources :christmas_challenge, only: [:index, :create, :update]
+
     # AI-powered search
     resources :ai_search, only: [:create]
 
