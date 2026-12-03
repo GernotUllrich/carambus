@@ -105,6 +105,13 @@
     .scores .empty { opacity: 0.7; font-style: italic; }
     .scores .total-head { margin-top: 2.5vh; }
     .scores .note { font-size: 0.6em; opacity: 0.75; }
+    /* Seitenweise blättern: die Scrollleiste ist auf den Touch-Displays kaum zu greifen */
+    .page-arrow {
+      position: fixed; width: clamp(44px, 6vh, 72px); height: clamp(44px, 6vh, 72px);
+      border: 2px solid #ffd700; border-radius: 50%; background: rgba(20, 28, 51, 0.9); color: #ffd700;
+      font-size: clamp(1.2rem, 3vh, 2rem); display: none; align-items: center; justify-content: center;
+      touch-action: manipulation;
+    }
     .modal-content .msg { color: #ffb4b4; min-height: 1.4em; }
 
     .modal {
@@ -1039,6 +1046,41 @@
       fillList(document.getElementById('totalList'), board && board.total,
         e => `${e.name}: ${e.points} Pkt (${e.played}/6)`, board ? 'Noch niemand gespielt.' : 'Gesamtwertung nicht erreichbar.');
     }
+
+    // ---------- Seitenweise blättern ----------
+    // Je rollbarem Bereich ▲/▼ am rechten Rand, nur wenn er sichtbar ist und überläuft.
+    // Feste Knöpfe statt eingefügter Elemente, damit Grid/Flex der Bereiche unberührt bleibt.
+    const pagers = [];
+    function pageArrows(el, z) {
+      const mk = (txt, dir) => {
+        const b = document.createElement('button');
+        b.className = 'page-arrow'; b.textContent = txt; b.style.zIndex = z;
+        b.addEventListener('click', () => el.scrollBy({ top: dir * el.clientHeight * 0.85, behavior: 'smooth' }));
+        document.body.appendChild(b);
+        return b;
+      };
+      pagers.push({ el, up: mk('▲', -1), down: mk('▼', 1) });
+    }
+    function placeArrows() {
+      for (const { el, up, down } of pagers) {
+        const r = el.getBoundingClientRect();
+        const show = el.offsetParent !== null && el.scrollHeight > el.clientHeight + 4;
+        // am jeweiligen Ende ausblenden statt ausgrauen — sonst verdeckt der Pfeil dort das letzte Element
+        const atTop = el.scrollTop <= 1, atEnd = el.scrollTop + el.clientHeight >= el.scrollHeight - 1;
+        up.style.display = show && !atTop ? 'flex' : 'none';
+        down.style.display = show && !atEnd ? 'flex' : 'none';
+        if (!show) continue;
+        const size = 'clamp(44px, 6vh, 72px)', gap = 8;
+        up.style.left = down.style.left = `calc(${r.right - gap}px - ${size})`;
+        up.style.top = `${r.top + gap}px`;
+        down.style.top = `calc(${r.bottom - gap}px - ${size})`;
+      }
+    }
+    pageArrows(document.querySelector('.panel'), 60);
+    pageArrows(document.querySelector('.controls'), 20);
+    pagers.forEach(p => p.el.addEventListener('scroll', placeArrows));
+    window.addEventListener('resize', placeArrows);
+    setInterval(placeArrows, 400);   // Menü auf/zu, nachgeladene Listen
 
     // ---------- Ton (WebAudio, ohne Dateien) ----------
     let audio = null;
