@@ -95,8 +95,8 @@
     .panel p, .panel li { font-size: clamp(0.85rem, 1.35vw, 1.45rem); line-height: 1.45; }
     .panel ul { list-style: none; margin: 1vh 0 2vh; }
     .modes { display: grid; grid-template-columns: 1fr 1fr; gap: 1vw; margin-bottom: 2vh; }
-    .mode, .table { background: rgba(255, 255, 255, 0.12); border: 3px solid transparent; }
-    .mode.sel, .table.sel { border-color: #ffd700; background: rgba(255, 215, 0, 0.18); }
+    .mode, .table, .train { background: rgba(255, 255, 255, 0.12); border: 3px solid transparent; }
+    .mode.sel, .table.sel, .train.sel { border-color: #ffd700; background: rgba(255, 215, 0, 0.18); }
     .actions { display: flex; gap: 1.5vw; flex-wrap: wrap; }
     .big { font-size: clamp(1.2rem, 2.2vw, 2.4rem); padding: 1.5vh 3vw; }
     .scores ol { padding-left: 1.6em; }
@@ -198,7 +198,7 @@
           <li>✘ Fehlstoß: Stoß bis zu 2-mal wiederholen, danach neuer Anstoß und nächste Aufnahme.</li>
           <li>🎯 Treffpunkt auf dem Ball rechts antippen: Effet und Höhe (Rand = Kicksgrenze).</li>
           <li>↻ Richtung auf dem Tisch, fein mit den Pfeilen. Die Ziellinie zeigt die Queue-Richtung, ohne Squirt!</li>
-          <li>✋ Training: Bälle antippen und ziehen = frei aufstellen.</li>
+          <li>✋ Training – in jeder Disziplin, so oft du willst, ohne Wertung: Bälle antippen und ziehen = frei aufstellen, „↺ Nochmal aufstellen“ wiederholt den letzten Stoß.</li>
         </ul>
         <div class="modes" id="tables">
           <button class="btn table" data-table="match">Match-Billard 2,84 × 1,42</button>
@@ -208,7 +208,7 @@
           <button class="btn mode" data-mode="dreiband">Dreiband</button>
           <button class="btn mode" data-mode="einband">Einband</button>
           <button class="btn mode" data-mode="frei">Freie Partie</button>
-          <button class="btn mode" data-mode="training">Training (Dreiband)</button>
+          <button class="btn train" id="trainBtn" onclick="toggleTraining()">✋ Training: aus</button>
         </div>
         <div class="actions">
           <button class="btn green big" onclick="requestStart()" id="startBtn">Anstoß! 🎱</button>
@@ -259,10 +259,9 @@
     const SERIES_MAX = 5;                              // 5. Punkt einer Serie: Feuerwerk, neuer Anstoß
     const RETRIES = 2;                                 // Wiederholungen nach Fehlstoß
     const MODES = {
-      dreiband: { name: 'Dreiband', need: 3, ranked: true },
-      einband:  { name: 'Einband', need: 1, ranked: true },
-      frei:     { name: 'Freie Partie', need: 0, ranked: true },
-      training: { name: 'Dreiband (Training)', need: 3, ranked: false }
+      dreiband: { name: 'Dreiband', need: 3 },
+      einband:  { name: 'Einband', need: 1 },
+      frei:     { name: 'Freie Partie', need: 0 }
     };
     // Anfangsstellung Dreiband: Rot auf dem Fußpunkt, Gelb auf dem Kopfpunkt, Weiß daneben
     // (18,2 cm auf dem Match-Billard, auf dem kleinen Tisch maßstäblich verkleinert)
@@ -280,6 +279,8 @@
     let scale = 1, dpr = 1, tableLayer = null;
 
     let mode = 'dreiband';
+    // Training: jede Disziplin, ohne Aufnahmegrenze, ohne Wertung und ohne Server — beliebig oft
+    let training = false;
     let pos = start();          // Ruhelage
     let shown = null;                              // Lage beim Abspielen
     let prev = null;                               // Training: Lage und Einstellungen vor dem Stoß
@@ -425,7 +426,7 @@
       if (state === 'rolling') { playSpeed = playSpeed === 1 ? 4 : 1; return; }
       if (state !== 'idle') return;
       canvas.setPointerCapture(e.pointerId);
-      if (!MODES[mode].ranked) {
+      if (training) {
         // Training: Ball antippen und ziehen = frei aufstellen (Fangradius großzügig für Finger)
         const p = toTable(e);
         const d = pos.map(b => Math.hypot(p.x - b[0], p.y - b[1]));
@@ -573,7 +574,7 @@
       series = 0; retries = 0;
       pos = start(); paths = null;
       dots = [0, 1, 2].map(() => [[0, 0, 1], [0, 0, -1], [1, 0, 0]]);
-      if (MODES[mode].ranked && inning >= INNINGS) {
+      if (!training && inning >= INNINGS) {
         state = 'over'; updateHud(); updateButtons();
         saveProgress(true);
         setTimeout(gameOver, 1200);
@@ -602,7 +603,7 @@
     // Training: Lage vor dem letzten Stoß samt Richtung, Treffpunkt und Kraft wiederherstellen —
     // beliebig oft, damit derselbe Stoß mit kleinen Änderungen wiederholt werden kann
     function again() {
-      if (state !== 'idle' || !prev || MODES[mode].ranked) return;
+      if (state !== 'idle' || !prev || !training) return;
       ({ score, inning, series, hs, retries } = prev);
       pos = prev.pos.map(p => p.slice()); paths = null;
       dots = [0, 1, 2].map(() => [[0, 0, 1], [0, 0, -1], [1, 0, 0]]);
@@ -621,7 +622,7 @@
     function updateButtons() {
       document.getElementById('shootBtn').disabled = state !== 'idle';
       const u = document.getElementById('undoBtn');
-      u.style.display = MODES[mode].ranked ? 'none' : '';
+      u.style.display = !training ? 'none' : '';
       u.disabled = !prev || state !== 'idle';
     }
 
@@ -823,6 +824,14 @@
     }
     document.querySelectorAll('.mode').forEach(b => b.addEventListener('click', () => selectMode(b.dataset.mode)));
 
+    function toggleTraining() {
+      training = !training;
+      const b = document.getElementById('trainBtn');
+      b.classList.toggle('sel', training);
+      b.textContent = '✋ Training: ' + (training ? 'an' : 'aus');
+      showHighscores();
+    }
+
     function selectTable(t) {
       table = t; X = TABLES[t].X; Y = TABLES[t].Y;
       localStorage.setItem(TABLE_KEY, t);
@@ -839,7 +848,7 @@
     const PICKER_PAGE = 36;   // wie SEITENGROESSE in locations/_player_pager.html.erb
 
     async function requestStart() {
-      if (!MODES[mode].ranked) { challengeId = null; return startGame(); }
+      if (training) { challengeId = null; return startGame(); }
       if (!board) await loadBoard();   // Liste kam beim Laden der Seite (noch) nicht an
       openNameModal('start');
     }
@@ -960,9 +969,8 @@
 
     function startGame() {
       document.getElementById('overlay').classList.add('hidden');
-      document.getElementById('modeTitle').textContent = MODES[mode].ranked
-        ? `${MODES[mode].name} · ${TABLES[table].name}${challengeId ? '' : ' (ohne Wertung)'}`
-        : MODES[mode].name;
+      document.getElementById('modeTitle').textContent = `${MODES[mode].name} · ${TABLES[table].name}` +
+        (training ? ' · Training' : challengeId ? '' : ' (ohne Wertung)');
       score = 0; inning = 1; series = 0; hs = 0; retries = 0;
       particles = []; floaters = []; paths = null; prev = null; shown = null;
       pos = start();
@@ -975,7 +983,7 @@
     }
 
     function updateHud() {
-      const ranked = MODES[mode].ranked;
+      const ranked = !training;
       document.getElementById('score').textContent = score;
       document.getElementById('inning').textContent = ranked ? `${inning}/${INNINGS}` : inning;
       const s = document.getElementById('series');
@@ -1020,7 +1028,7 @@
     }
     function showHighscores() {
       const ol = document.getElementById('highscoresList');
-      if (!MODES[mode].ranked) {
+      if (training) {
         fillList(ol, null, null, 'Training: ohne Aufnahmegrenze, mit „↺ Nochmal aufstellen“ – keine Bestenliste.');
       } else if (!board) {
         fillList(ol, null, null, 'Bestenliste nicht erreichbar.');
