@@ -413,6 +413,21 @@ gezählt waren es 214, die Version von Turnier 18927 trug den 27.08.
 **Ausweg:** neue Versionen über die `id` abgrenzen (der Sync tut das ohnehin, `last_version_id`),
 nie über `created_at`.
 
+### `versions.object_changes` ist YAML mit Zeilenumbruch — Zeilen-Regex sieht nur den Anfang
+
+`object_changes` ist YAML-Text, kein JSON (`::jsonb` scheitert). YAML bricht lange Zeichenketten
+auf mehrere Zeilen um. Eine SQL-Regex, die den neuen Wert als „die Zeile nach `data:`" liest,
+sieht dann nur den Anfang — ein Schlüssel am Ende des Hashs (etwa `club_id`) scheint zu fehlen,
+obwohl er gespeichert ist.
+
+**Beleg:** Auswertung 56-05 am 2026-12-03: 343 Seeding-Versionen schienen `club_id` zu entfernen
+(`substring(object_changes from E'data:\n-[^\n]*\n(-[^\n]*)')`). Seeding 1162832 zeigte im
+Versionstext den Umbruch mitten in `"Mannheimer   BF"`; die Tabelle `seedings` hatte die
+`club_id` — über alle 2 502 berührten Seedings ging keine verloren.
+
+**Ausweg:** den Endzustand in der Fachtabelle prüfen, nicht den Versionstext zerlegen; wo der
+Versionstext nötig ist, nur auf Vorkommen im ganzen Text prüfen (`object_changes ~ 'club_id'`).
+
 ### `scenarios.rake` löscht das Rails-Root ohne Rückfrage
 
 `lib/tasks/scenarios.rake:2538` führt `FileUtils.rm_rf(rails_root)` aus, wenn das Verzeichnis
