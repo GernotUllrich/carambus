@@ -53,12 +53,13 @@ class Tournament::PublicCcScraper < ApplicationService
         tournament_html_ = Rails.env == "development" ? Version.http_get_with_ssl_bypass(uri) : Net::HTTP.get(uri)
         tournament_doc_ = Nokogiri::HTML(tournament_html_)
         tournament_cc_id = nil
+        list_region_cc_id = Region.cc_list_state(tournament_doc_)["f"].to_i.nonzero? || region_cc_cc_id
         tournament_doc_.css("article table.silver").andand[1].andand.css("tr").to_a[2..].to_a.each do |tr|
           next unless tr.css("a")[0].text.gsub(nbsp, " ").strip == @tournament.title
 
-          tournament_link_ = tr.css("a")[0].attributes["href"].value
-          params = tournament_link_.split("p=")[1].split("-")
-          tournament_cc_id = params[3].to_i
+          tournament_cc_id, = Region.cc_tournament_row_link(
+            tr.css("a")[0], region_cc_id: list_region_cc_id, season_name: @tournament.season.name
+          )
           break
         end
         tc = TournamentCc.find_by_cc_id_and_context(tournament_cc_id, region_cc.context)
@@ -495,7 +496,7 @@ class Tournament::PublicCcScraper < ApplicationService
             Rails.logger.info("===== scrape ===== seeding of player #{player_fl_name} should exist!")
           else
             seeding.assign_attributes(
-              data: {
+              data: seeding_result_data(seeding, {
                 "result" =>
                   { "Gesamtrangliste" =>
                       { "Rang" => rang,
@@ -512,7 +513,7 @@ class Tournament::PublicCcScraper < ApplicationService
                         "BED" => bed,
                         "HS" => hs,
                         "HB" => hb }.compact }
-              }
+              })
             )
             seeding.region_id = region.id
             seeding.save if seeding.changed?
@@ -538,6 +539,16 @@ class Tournament::PublicCcScraper < ApplicationService
   # schon (Meldeliste vor Teilnehmerliste); bisher ging er verloren und die Seeding-API nahm
   # einen beliebigen Verein des Spielers. update statt update_columns: auf der Authority muss
   # eine Version entstehen, sonst erreicht der Wert keinen Regionalserver.
+  # Plan 56-05: das Ranglisten-Ergebnis ersetzt `data`, die Meldelisten-`club_id`
+  # (remember_registration_club) bleibt aber erhalten. Vorher warf das Ersetzen sie jede Nacht
+  # weg und der naechste Lauf setzte sie neu — zwei Versionen je Seeding und Lauf, repliziert
+  # an jede Instanz. Bewusst nur club_id, nicht das ganze alte Hash: andere Altschluessel
+  # raeumt das Ersetzen weiterhin ab.
+  def seeding_result_data(seeding, result_data)
+    old = seeding.data.is_a?(Hash) ? seeding.data : {}
+    result_data.merge(old.slice("club_id"))
+  end
+
   def remember_registration_club(seeding, club)
     return if club.blank?
 
