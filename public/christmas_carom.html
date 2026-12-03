@@ -15,7 +15,7 @@
 
     Spiel: 10 Aufnahmen, gespielt wird mit Weiß. Wer punktet, bleibt am Tisch (Serie).
     Disziplinen Dreiband / Einband / Freie Partie mit eigener Bestenliste; Training ohne
-    Aufnahmegrenze mit „Stoß zurück“.
+    Aufnahmegrenze mit „Nochmal aufstellen“ (letzten Stoß wiederholen).
     Messmodus: christmas_carom.html?mess zeigt Bildrate, Zeichenzeit und Rechenzeit je Stoß.
   -->
   <style>
@@ -198,7 +198,7 @@
         <button class="btn shoot" id="shootBtn" onclick="shoot()">STOSS</button>
         <div class="row">
           <button class="btn secondary" id="pathsBtn" onclick="togglePaths()">Laufwege: an</button>
-          <button class="btn secondary" id="undoBtn" onclick="undo()" style="display:none">↶ Zurück</button>
+          <button class="btn secondary" id="undoBtn" onclick="again()" style="display:none">↺ Nochmal aufstellen</button>
         </div>
         <div class="shotinfo" id="shotInfo"></div>
       </div>
@@ -282,7 +282,7 @@
     let mode = 'dreiband';
     let pos = START.map(p => p.slice());          // Ruhelage
     let shown = null;                              // Lage beim Abspielen
-    let prev = null;                               // Training: Lage vor dem Stoß
+    let prev = null;                               // Training: Lage und Einstellungen vor dem Stoß
     let aimPhi = 0;                                // Grad, gegen den Uhrzeigersinn ab +x
     let tipSide = 0, tipHeight = 0;                // Bruchteil der Kicksgrenze, −1…1
     let state = 'over';                            // idle | rolling | over
@@ -447,7 +447,8 @@
     function shoot() {
       if (state !== 'idle') return;
       ensureAudio();
-      prev = { pos: pos.map(p => p.slice()), score, inning, series, hs };
+      prev = { pos: pos.map(p => p.slice()), score, inning, series, hs,
+               aim: aimPhi, side: tipSide, height: tipHeight, power: powerEl.value };
       const K = P.kickLimit;
       const m0 = performance.now();
       sim = CP.simulate(pos.map(p => ({ r: p })),
@@ -553,12 +554,17 @@
       setAim(Math.atan2(b[1] - c[1], b[0] - c[0]) * 180 / Math.PI);
     }
 
-    function undo() {
+    // Training: Lage vor dem letzten Stoß samt Richtung, Treffpunkt und Kraft wiederherstellen —
+    // beliebig oft, damit derselbe Stoß mit kleinen Änderungen wiederholt werden kann
+    function again() {
       if (state !== 'idle' || !prev || MODES[mode].ranked) return;
       ({ score, inning, series, hs } = prev);
-      pos = prev.pos; prev = null; paths = null;
+      pos = prev.pos.map(p => p.slice()); paths = null;
+      dots = [0, 1, 2].map(() => [[0, 0, 1], [0, 0, -1], [1, 0, 0]]);
+      setAim(prev.aim); setTip(prev.side, prev.height);
+      powerEl.value = prev.power; updatePower();
       updateHud();
-      document.getElementById('shotInfo').textContent = 'Stoß zurückgenommen';
+      document.getElementById('shotInfo').textContent = 'Letzter Stoß neu aufgestellt – Einstellungen wie zuvor';
       updateButtons();
     }
 
@@ -849,7 +855,7 @@
       ol.innerHTML = '';
       if (!MODES[mode].ranked) {
         const li = document.createElement('li'); li.className = 'empty';
-        li.textContent = 'Training: ohne Aufnahmegrenze, mit „↶ Zurück“ – keine Bestenliste.';
+        li.textContent = 'Training: ohne Aufnahmegrenze, mit „↺ Nochmal aufstellen“ – keine Bestenliste.';
         ol.appendChild(li); return;
       }
       const list = loadHighscores();
