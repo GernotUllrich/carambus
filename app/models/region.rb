@@ -475,8 +475,13 @@ image/webp,image/apng,*/*;q=0.8,application/signed-exchange;v=b3;q=0.9"
       uri = URI(einzel_url)
       einzel_html = Net::HTTP.get(uri)
       einzel_doc = Nokogiri::HTML(einzel_html)
+      list_region_cc_id = self.class.cc_list_state(einzel_doc)["f"].to_i.nonzero? || cc_id
       einzel_doc.css("article table.silver").andand[1].andand.css("tr").to_a[2..].to_a.each do |tr|
-        tournament_link = tr.css("a")[0].attributes["href"].value
+        _, tournament_link = self.class.cc_tournament_row_link(
+          tr.css("a")[0], region_cc_id: list_region_cc_id, season_name: season.name, page: "sb_einzelergebnisse.php"
+        )
+        next if tournament_link.nil?
+
         tournament_url = normalize_tournament_url(url + tournament_link)
         if VOID_URLS.include?(tournament_url)
           Rails.logger.error "TournamentCheck ERROR: skip erroneous URL from CC: - #{tournament_url}"
@@ -643,7 +648,7 @@ image/webp,image/apng,*/*;q=0.8,application/signed-exchange;v=b3;q=0.9"
 
     # scrape branches
     einzel_doc.css("article ul.tabstrip li a").each do |a|
-      branch_cc_id = a.attributes["href"].value.split("p=")[1].split("-")[1].to_i
+      branch_cc_id = self.class.cc_branch_tab_id(a)
       next if branch_cc_id.zero?
 
       branch_cc_name = a.text.strip
@@ -692,6 +697,7 @@ image/webp,image/apng,*/*;q=0.8,application/signed-exchange;v=b3;q=0.9"
       return
     end
     tournament_rows = einzel_doc.css("article table.silver").andand[1].andand.css("tr").to_a[2..].to_a
+    list_region_cc_id = self.class.cc_list_state(einzel_doc)["f"].to_i.nonzero? || region_cc.cc_id
     tournament_rows.each do |tr|
       lfnr = tr.css("td")[0].text.to_i
 
@@ -700,10 +706,15 @@ image/webp,image/apng,*/*;q=0.8,application/signed-exchange;v=b3;q=0.9"
 
       date = DateTime.parse(tr.css("td")[1])
       return unless season.includes_date(date)
-      tournament_link = tr.css("a")[0].attributes["href"].value
+      cc_id, tournament_link = self.class.cc_tournament_row_link(
+        tr.css("a")[0], region_cc_id: list_region_cc_id, season_name: season.name
+      )
+      if cc_id.nil?
+        Rails.logger.warn "===== scrape ===== Region #{shortname}: keine Turnier-cc_id in Listenzeile " \
+                          "'#{tr.css("a")[0]&.text&.strip}' — übersprungen"
+        next
+      end
       params = tournament_link.split("p=")[1].split("-")
-      cc_id = params[3].to_i
-      # next unless cc_id == 85
 
       # Skip if this cc_id is already marked as abandoned
       if AbandonedTournamentCcSimple.is_abandoned?(cc_id, region_cc.context)
@@ -833,17 +844,67 @@ image/webp,image/apng,*/*;q=0.8,application/signed-exchange;v=b3;q=0.9"
     !open_cc_ids.include?(cc_id)
   end
 
+  # Turnierlisten der ClubCloud kommen seit ~28.11.2026 in zwei Markups (Plan 56-05):
+  #   Altformat (NBV u. a.): href="sb_meisterschaft.php?p=20--2026/2027-987---2-1-100000--"
+  #   neu (BVBW, DBU):       href="#" + onclick="...({"e":892,...})", Region/Saison in
+  #                          var sbTournamentState = {"f":"999","s":"2026\/2027",...}
+  # Die Detail- und Unterseiten antworten weiter auf den alten GET mit p= — die Helfer bauen
+  # daher aus dem neuen Markup denselben Link, den das Altformat direkt liefert.
+  CC_LIST_E_RE = /"e"\s*:\s*"?(\d+)/
+  CC_LIST_B_RE = /"b"\s*:\s*"?(\d+)/
+
+  # Formular-Zustand der Listenseite als Hash ({} im Altformat oder wenn nicht lesbar).
+  def self.cc_list_state(doc)
+    script = doc&.css("script")&.map(&:text)&.find { |s| s.include?("sbTournamentState") }
+    json = script.to_s[/sbTournamentState\s*=\s*(\{[^}]*\})/, 1]
+    json.present? ? JSON.parse(json) : {}
+  rescue JSON::ParserError
+    {}
+  end
+
+  # [cc_id, link] einer Listenzeile oder nil (keine cc_id erkennbar → Zeile überspringen).
+  # Altformat: link ist der href unverändert.
+  def self.cc_tournament_row_link(a, region_cc_id:, season_name:, page: "sb_meisterschaft.php")
+    return nil if a.nil?
+
+    href = a["href"].to_s
+    if href.include?("p=")
+      cc_id = href.split("p=")[1].split("-")[3].to_i
+      return cc_id.positive? ? [cc_id, href] : nil
+    end
+
+    cc_id = a["onclick"].to_s[CC_LIST_E_RE, 1].to_i
+    return nil unless cc_id.positive? && region_cc_id.to_i.positive? && season_name.present?
+
+    [cc_id, "#{page}?p=#{region_cc_id.to_i}--#{season_name}-#{cc_id}-0--2-1-100000-"]
+  end
+
+  # Sparten-ID eines Reiters (0 = "Alle Sparten" oder nicht erkennbar).
+  def self.cc_branch_tab_id(a)
+    href = a["href"].to_s
+    return href.split("p=")[1].to_s.split("-")[1].to_i if href.include?("p=")
+
+    a["onclick"].to_s[CC_LIST_B_RE, 1].to_i
+  end
+
   def self.tournament_list_content(einzel_doc)
     return "" if einzel_doc.nil?
 
     table = einzel_doc.css("article table.silver").andand[1]
     return "" if table.nil?
 
+    state = cc_list_state(einzel_doc)
     table.css("tr").to_a[2..].to_a.filter_map do |tr|
       tds = tr.css("td").map { |td| td.text.strip.gsub(/\s+/, " ") }
       next if tds.empty?
 
-      link = tr.css("a")[0].andand["href"].to_s
+      a = tr.css("a")[0]
+      link = a.andand["href"].to_s
+      # Neues Markup: normalisierter GET-Link statt "#", damit die cc_id im Digest steht.
+      # Altformat bleibt bit-gleich (sonst Fingerprint-Welle + Deep-Scrape in allen LV).
+      unless link.include?("p=")
+        link = cc_tournament_row_link(a, region_cc_id: state["f"], season_name: state["s"])&.last || link
+      end
       "#{tds.join("|")}|#{link}"
     end.sort.join("\n")
   end
@@ -1251,6 +1312,7 @@ firstname: #{firstname}, lastname: #{lastname}, ba_id: #{should_be_ba_id}, club_
       einzel_html = Net::HTTP.get(uri)
       einzel_doc = Nokogiri::HTML(einzel_html)
       
+      list_region_cc_id = self.class.cc_list_state(einzel_doc)["f"].to_i.nonzero? || cc_id
       einzel_doc.css("article table.silver").andand[1].andand.css("tr").to_a[2..].to_a.each do |tr|
         begin
           date_str = tr.css("td")[1]&.text
@@ -1259,11 +1321,11 @@ firstname: #{firstname}, lastname: #{lastname}, ba_id: #{should_be_ba_id}, club_
           date = DateTime.parse(date_str) rescue next
           next unless date.between?(Date.today, Date.today + days_ahead.days)
           
-          tournament_link = tr.css("a")[0]&.attributes&.[]("href")&.value
+          tournament_cc_id, tournament_link = self.class.cc_tournament_row_link(
+            tr.css("a")[0], region_cc_id: list_region_cc_id, season_name: current_season.name,
+            page: "sb_einzelergebnisse.php"
+          )
           next unless tournament_link.present?
-          
-          params = tournament_link.split("p=")[1]&.split("-")
-          tournament_cc_id = params[3].to_i
           name = tr.css("a")[0].text.strip
           
           Rails.logger.info "===== scrape_upcoming ===== #{name} (#{date.to_date})"

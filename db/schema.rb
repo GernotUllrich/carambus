@@ -10,7 +10,7 @@
 #
 # It's strongly recommended that you check this file into your version control system.
 
-ActiveRecord::Schema[7.2].define(version: 2026_11_25_120000) do
+ActiveRecord::Schema[7.2].define(version: 2026_12_03_120000) do
   # These are extensions that must be enabled in order to support this database
   enable_extension "plpgsql"
 
@@ -191,6 +191,20 @@ ActiveRecord::Schema[7.2].define(version: 2026_11_25_120000) do
     t.string "status"
     t.datetime "created_at", null: false
     t.datetime "updated_at", null: false
+  end
+
+  create_table "christmas_challenge_results", force: :cascade do |t|
+    t.integer "season", null: false
+    t.bigint "player_id", null: false
+    t.string "discipline", null: false
+    t.string "table_size", null: false
+    t.integer "score", default: 0, null: false
+    t.integer "hs", default: 0, null: false
+    t.integer "innings", default: 0, null: false
+    t.boolean "finished", default: false, null: false
+    t.datetime "created_at", null: false
+    t.datetime "updated_at", null: false
+    t.index ["season", "player_id", "discipline", "table_size"], name: "index_christmas_challenge_results_unique", unique: true
   end
 
   create_table "club_cc_entries", force: :cascade do |t|

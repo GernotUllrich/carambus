@@ -16,6 +16,58 @@ class Tournament::PublicCcScraper < ApplicationService
     @opts = kwargs[:opts] || {}
   end
 
+  # Teilnehmerliste der Turnier-Detailseite als Einträge
+  #   {lname:, fname:, club:, ix:}  Einzelspieler
+  #   {pair: [ln1, ln2], club:, ix:} Paar ("Barkhofen / Wansner", nur Nachnamen)
+  # Zwei Layouts (Plan 56-06): alt (NBV) verschachtelt `div.stanne table.silver … table`, neu (DBU/BVBW
+  # seit 2026/27) direkt `div.stanne > table.silver`. Im Altlayout beginnt auch die ÄUSSERE Tabelle
+  # (per Nachfahren-Suche) mit "TEILNEHMERLISTE" — daher nur die innerste Tabelle, sonst Doppel-Lesung.
+  # `div.mone` ist die mobile Dublette und bleibt außen vor.
+  def self.participant_entries(tournament_doc)
+    nbsp = ["c2a0"].pack("H*").force_encoding("UTF-8")
+    tables = tournament_doc.css("aside .stanne table.silver table, aside .stanne > table.silver").select do |table|
+      table.css("tr th")[0].andand.text.to_s.gsub(nbsp, " ").strip == "TEILNEHMERLISTE" && table.at_css("table").nil?
+    end
+    tables.flat_map do |table|
+      table.css("tr")[2..].to_a.each_with_index.filter_map do |tr, ix|
+        participant_entry(tr.css("td")[2]&.inner_html.to_s.gsub(nbsp, " "), ix)
+      end
+    end
+  end
+
+  def self.participant_entry(cell_html, ix)
+    # Zusätze wie "<i>(Grand Prix)</i>" / "<i>(Titelverteidigerin)</i>" stehen zwischen </strong> und <br>
+    # und brachen alle drei Namens-Regexe (gesetzte Spieler fehlten, DBU 775).
+    html = cell_html.gsub(%r{\s*<i>.*?</i>\s*}m, "")
+    strong = html[%r{<strong>(.*?)</strong>}m, 1].to_s
+    if strong.include?(" / ") && !strong.include?(",")
+      return {pair: strong.split(" / ").map(&:strip), club: club_of(html), ix: ix}
+    end
+
+    if (m = html.match(%r{<strong>(.*)[,/](.*)</strong><br>(.*)}))
+      lname, fname, club = m[1..3]
+    elsif (m = html.match(%r{<strong>(.*)\s+(\w+)</strong><br>(.*)}))
+      fname, lname, club = m[1..3]
+    elsif (m = html.match(%r{<strong>(.*)</strong><br>(.*)}))
+      lname, club = m[1..2]
+    else
+      Rails.logger.warn "==== scrape ==== Teilnehmerzeile ohne erkennbaren Namen übersprungen: #{cell_html[0, 120]}"
+      return nil
+    end
+    # CC liefert im "Nachname, Vorname"-Format einen führenden Space im Vornamen
+    # (z.B. " Lothar"); fix_from_shortnames matcht aber exakt und liefert sonst nil
+    # — die Teilnehmer würden fehlen bzw. (mit der State-Logik) fälschlich no_show.
+    {lname: lname&.strip, fname: fname&.strip, club: normalize_club(club), ix: ix}
+  end
+
+  def self.club_of(html)
+    normalize_club(html.split(/<br>/i)[1].to_s)
+  end
+
+  def self.normalize_club(club)
+    club.to_s.gsub("1.", "1. ").gsub("1.  ", "1. ")
+  end
+
   # Beginn aus der Datum-Zelle der Detailseite, z.B.
   #   "<strong>17.10.2026 - 18.10.2026</strong><br><i>(Turnierbeginn am 17.10.2026 um 08:30 Uhr)</i>"
   # Die ClubCloud schreibt seit spaetestens 09/2026 "Turnierbeginn" statt "Spielbeginn"; der
@@ -53,12 +105,13 @@ class Tournament::PublicCcScraper < ApplicationService
         tournament_html_ = Rails.env == "development" ? Version.http_get_with_ssl_bypass(uri) : Net::HTTP.get(uri)
         tournament_doc_ = Nokogiri::HTML(tournament_html_)
         tournament_cc_id = nil
+        list_region_cc_id = Region.cc_list_state(tournament_doc_)["f"].to_i.nonzero? || region_cc_cc_id
         tournament_doc_.css("article table.silver").andand[1].andand.css("tr").to_a[2..].to_a.each do |tr|
           next unless tr.css("a")[0].text.gsub(nbsp, " ").strip == @tournament.title
 
-          tournament_link_ = tr.css("a")[0].attributes["href"].value
-          params = tournament_link_.split("p=")[1].split("-")
-          tournament_cc_id = params[3].to_i
+          tournament_cc_id, = Region.cc_tournament_row_link(
+            tr.css("a")[0], region_cc_id: list_region_cc_id, season_name: @tournament.season.name
+          )
           break
         end
         tc = TournamentCc.find_by_cc_id_and_context(tournament_cc_id, region_cc.context)
@@ -236,41 +289,33 @@ class Tournament::PublicCcScraper < ApplicationService
     @tournament.reload.seedings.where(player: nil).destroy_all
     # Teilnehmerliste
     # player_list = {}
-    tournament_doc.css("aside .stanne table.silver table").each do |table|
-      next unless table.css("tr th")[0].andand.text.gsub(nbsp, " ").strip == "TEILNEHMERLISTE"
-
-      table.css("tr")[2..].each_with_index do |tr, ix|
-        _n = tr.css("td")[0].text.to_i
-        name_match = tr.css("td")[2].inner_html.match(%r{<strong>(.*)[,\/](.*)</strong><br>(.*)})
-        if name_match
-          player_lname, player_fname, club_name = name_match[1..3]
-        else
-          name_match = tr.css("td")[2].inner_html.match(%r{<strong>(.*)\s+(\w+)</strong><br>(.*)})
-          if name_match
-            player_fname, player_lname, club_name = name_match[1..3]
-          else
-            name_match = tr.css("td")[2].inner_html.match(%r{<strong>(.*)</strong><br>(.*)})
-            player_lname, club_name = name_match[1..2]
-          end
-        end
-        # CC liefert im "Nachname, Vorname"-Format einen führenden Space im Vornamen
-        # (z.B. " Lothar"); fix_from_shortnames matcht aber exakt und liefert sonst nil
-        # — die Teilnehmer würden fehlen bzw. (mit der State-Logik) fälschlich no_show.
-        player_fname = player_fname.andand.strip
-        player_lname = player_lname.andand.strip
-        club_name = club_name.andand.gsub("1.", "1. ").andand.gsub("1.  ", "1. ")
-        # Don't create seedings yet - just collect players from participant list
-        player, club, _seeding, _state_ix = Player.fix_from_shortnames(player_lname, player_fname, @tournament.season,
-                                                                       region,
-                                                                       club_name.strip, nil,
-                                                                       true, true, ix)
-        # Only add to player_list if not already present (registration list takes precedence for position)
-        if player.present?
-          player_list[player.fl_name] ||= [player, club, ix]
-          participant_player_ids << player.id
-        end
+    # Auflösungs-Pool für Paare: die in DIESEM Lauf aus der Meldeliste aufgelösten Einzelspieler
+    # (nur die Meldeliste führt volle Namen; Teilnehmer- und Rangliste nur "Nachname / Nachname").
+    registration_pool = player_list.values.map { |pl, cl, _ix| [pl, cl] }
+    pair_entries = []
+    self.class.participant_entries(tournament_doc).each do |entry|
+      if entry[:pair]
+        # Nie als Einzelname an fix_from_shortnames — das legte Phantomspieler an (z. B. 90722).
+        pair_entries << entry
+        next
+      end
+      ix = entry[:ix]
+      # Don't create seedings yet - just collect players from participant list
+      player, club, _seeding, _state_ix = Player.fix_from_shortnames(entry[:lname], entry[:fname], @tournament.season,
+                                                                     region,
+                                                                     entry[:club].strip, nil,
+                                                                     true, true, ix)
+      # Only add to player_list if not already present (registration list takes precedence for position)
+      if player.present?
+        player_list[player.fl_name] ||= [player, club, ix]
+        participant_player_ids << player.id
       end
     end
+
+    # Paar-Turnier (Plan 56-06): gesetzt werden Teams (Team < Player), nicht die Einzelspieler der
+    # Meldeliste — die bleiben nur Auflösungs-Pool. Ihre bereits angelegten Seedings ohne Spiele räumt
+    # die Bereinigung unten ab.
+    apply_pairs!(pair_entries, registration_pool, player_list, registration_player_ids, participant_player_ids)
 
     # Now create seedings for all players in the unified player_list
     Rails.logger.info "==== scrape ==== Creating seedings for #{player_list.count} players from combined registration and participant lists"
@@ -495,7 +540,7 @@ class Tournament::PublicCcScraper < ApplicationService
             Rails.logger.info("===== scrape ===== seeding of player #{player_fl_name} should exist!")
           else
             seeding.assign_attributes(
-              data: {
+              data: seeding_result_data(seeding, {
                 "result" =>
                   { "Gesamtrangliste" =>
                       { "Rang" => rang,
@@ -512,7 +557,7 @@ class Tournament::PublicCcScraper < ApplicationService
                         "BED" => bed,
                         "HS" => hs,
                         "HB" => hb }.compact }
-              }
+              })
             )
             seeding.region_id = region.id
             seeding.save if seeding.changed?
@@ -538,6 +583,76 @@ class Tournament::PublicCcScraper < ApplicationService
   # schon (Meldeliste vor Teilnehmerliste); bisher ging er verloren und die Seeding-API nahm
   # einen beliebigen Verein des Spielers. update statt update_columns: auf der Authority muss
   # eine Version entstehen, sonst erreicht der Wert keinen Regionalserver.
+  # Ersetzt im Paar-Turnier die Einzelspieler der Meldeliste in player_list durch Teams. Schlüssel
+  # "Nachname1 Nachname2" (Reihenfolge der Teilnehmerliste) — die Rangliste sucht "A / B" genau so
+  # (bzw. umgekehrt). Ohne Paar-Einträge: keine Änderung.
+  def apply_pairs!(pair_entries, registration_pool, player_list, registration_player_ids, participant_player_ids)
+    return if pair_entries.empty?
+
+    player_list.reject! { |_k, (pl, _cl, _ix)| registration_player_ids.include?(pl.id) }
+    pair_entries.each do |entry|
+      partners = resolve_pair(entry[:pair], entry[:club], registration_pool)
+      if partners.nil?
+        Rails.logger.warn "==== scrape ==== Paar '#{entry[:pair].join(" / ")}' in Tournament[#{@tournament.id}] " \
+                          "nicht eindeutig über die Meldeliste auflösbar — übersprungen"
+        next
+      end
+      team = team_for(*partners)
+      club = registration_pool.find { |pl, _cl| pl.id == partners[0].id }&.last
+      player_list[entry[:pair].join(" ")] ||= [team, club, entry[:ix]]
+      participant_player_ids << team.id
+      registration_player_ids << team.id
+    end
+  end
+
+  # Die zwei Meldelisten-Spieler eines Paars "Nachname / Nachname" oder nil. Der Verein der
+  # Teilnehmerliste ist nur der des ersten Partners — daher nur Entscheider bei mehreren Kandidaten.
+  # Gleiche Nachnamen (Geschwister/Ehepaare) brauchen genau zwei Kandidaten.
+  def resolve_pair(lastnames, club_name, pool)
+    candidates = lambda do |ln|
+      pool.select { |pl, _cl| pl.lastname == ln || pl.fl_name.to_s.end_with?(" #{ln}") }
+    end
+    by_club = lambda do |cands|
+      want = club_name.to_s.squeeze(" ").strip
+      cands.select { |_pl, cl| cl.present? && [cl.name, cl.shortname, *cl.synonyms.to_s.split("\n")].map { |n| n.to_s.strip }.include?(want) }
+    end
+    ln1, ln2 = lastnames
+    players = if ln1 == ln2
+      c = candidates.call(ln1)
+      c = by_club.call(c) if c.size > 2
+      (c.size == 2) ? c.map(&:first) : nil
+    else
+      [ln1, ln2].map do |ln|
+        c = candidates.call(ln)
+        c = by_club.call(c) if c.size > 1
+        (c.size == 1) ? c[0][0] : nil
+      end
+    end
+    return nil if players.nil? || players.any?(&:nil?) || players.uniq.size != 2
+
+    players
+  end
+
+  # Vorhandenes Team aus genau diesen zwei Spielern (Reihenfolge egal) oder neu. `team_from_players`
+  # allein findet nur bei gleicher Reihenfolge (Team.where(data:)) und legte sonst ein Duplikat an.
+  def team_for(p1, p2)
+    ids = [p1.id, p2.id].sort
+    existing = Team.where("data LIKE ?", "%\"player_id\":#{p1.id}%").order(:id).find do |t|
+      t.data.is_a?(Hash) && Array(t.data["players"]).map { |h| h["player_id"] }.sort == ids
+    end
+    existing || Player.team_from_players([p1, p2])
+  end
+
+  # Plan 56-05: das Ranglisten-Ergebnis ersetzt `data`, die Meldelisten-`club_id`
+  # (remember_registration_club) bleibt aber erhalten. Vorher warf das Ersetzen sie jede Nacht
+  # weg und der naechste Lauf setzte sie neu — zwei Versionen je Seeding und Lauf, repliziert
+  # an jede Instanz. Bewusst nur club_id, nicht das ganze alte Hash: andere Altschluessel
+  # raeumt das Ersetzen weiterhin ab.
+  def seeding_result_data(seeding, result_data)
+    old = seeding.data.is_a?(Hash) ? seeding.data : {}
+    result_data.merge(old.slice("club_id"))
+  end
+
   def remember_registration_club(seeding, club)
     return if club.blank?
 

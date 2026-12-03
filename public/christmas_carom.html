@@ -1,0 +1,1105 @@
+<!DOCTYPE html>
+<html lang="de">
+<head>
+  <meta charset="UTF-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1.0, user-scalable=no">
+  <title>Weihnachts-Challenge</title>
+  <!--
+    Weihnachts-Challenge (Dezember 2026) — läuft auf den Scoreboards, eingeblendet über
+    locations/scoreboard_welcome.html.erb nur im Dezember. Statische Seite: Touch/Maus,
+    Spieler aus der Vereinsliste wählen (?location=<md5> aus dem Link der Welcome-Seite,
+    Liste wie auf der Scoreboard-Detailseite). Ergebnisse vereinsweit auf dem Server
+    (/api/christmas_challenge, Tabelle christmas_challenge_results).
+
+    Physik: /carom_physics.js — JavaScript-Port des pooltool-Kerns in der Einstellung von
+    carom_sim (heimtisch_gu_v_kamera): Gleiten/Rollen/Effet, Squirt, Throw, Mathavan-Bande.
+    Tisch: Match-Billard 2,84 × 1,42 m oder kleiner Tisch 2,10 × 1,05 m, Bälle 61,5 mm.
+
+    Spiel: 10 Aufnahmen, gespielt wird mit Weiß. Wer punktet, bleibt am Tisch (Serie);
+    progressive Wertung (n-ter Punkt der Serie zählt n, nach 5 neuer Anstoß), nach Fehlstoß
+    bis zu 2 Wiederholungen. 6 Challenges (Dreiband / Einband / Freie Partie × 2 Tischgrößen),
+    jede einmal je Spieler und Saison; Gesamtwertung mit Match-Billard doppelt. Training ohne
+    Aufnahmegrenze, mit freiem Aufstellen und „Nochmal aufstellen“ (letzten Stoß wiederholen).
+    Messmodus: christmas_carom.html?mess zeigt Bildrate, Zeichenzeit und Rechenzeit je Stoß.
+  -->
+  <style>
+    * { margin: 0; padding: 0; box-sizing: border-box; }
+    html, body {
+      height: 100%;
+      overflow: hidden;
+      font-family: 'Arial', sans-serif;
+      background: radial-gradient(ellipse at top, #1b2a4a 0%, #0b1020 70%);
+      color: #ffffff;
+      user-select: none;
+      -webkit-user-select: none;
+    }
+    #snow { position: fixed; inset: 0; pointer-events: none; z-index: 0; }
+    .flake { position: absolute; top: -20px; color: #ffffff; opacity: 0.6; animation: fall linear infinite; }
+    @keyframes fall { to { transform: translateY(110vh) rotate(360deg); } }
+
+    .app {
+      position: relative; z-index: 1; height: 100%;
+      display: flex; flex-direction: column; padding: 1.2vh 1.5vw; gap: 1.2vh;
+    }
+    .topbar { display: flex; align-items: center; justify-content: space-between; gap: 1.5vw; }
+    .title {
+      font-size: clamp(1.1rem, 2.3vw, 2.4rem); font-weight: bold; white-space: nowrap;
+      text-shadow: 0 0 12px rgba(255, 215, 0, 0.6);
+    }
+    .stats { display: flex; gap: 1vw; }
+    .stat { background: rgba(255, 255, 255, 0.1); border-radius: 10px; padding: 0.5vh 1vw; text-align: center; min-width: 6vw; }
+    .stat-label { font-size: clamp(0.65rem, 0.95vw, 1rem); opacity: 0.8; }
+    .stat-value { font-size: clamp(1rem, 2.1vw, 2.2rem); font-weight: bold; color: #ffd700; }
+    .stat-value.hot { color: #ff6b6b; }
+
+    .btn {
+      background: #c53030; color: #ffffff; border: none; border-radius: 10px;
+      padding: 1vh 1.4vw; font-size: clamp(0.85rem, 1.4vw, 1.5rem); font-weight: bold; cursor: pointer;
+    }
+    .btn:active { transform: scale(0.97); }
+    .btn.secondary { background: rgba(255, 255, 255, 0.15); }
+    .btn.green { background: #2f855a; }
+    .btn:disabled { opacity: 0.4; }
+
+    .main { flex: 1; min-height: 0; display: flex; gap: 1.2vw; }
+    .table-wrap { flex: 1; min-width: 0; display: flex; align-items: center; justify-content: center; }
+    canvas#table { touch-action: none; border-radius: 14px; box-shadow: 0 0 40px rgba(0, 0, 0, 0.6); }
+
+    .controls {
+      width: clamp(220px, 21vw, 380px); display: flex; flex-direction: column; gap: 1.2vh;
+      background: rgba(255, 255, 255, 0.06); border-radius: 14px; padding: 1.2vh 1vw;
+      overflow-y: auto;
+    }
+    .ctl-label { font-size: clamp(0.75rem, 1.05vw, 1.1rem); opacity: 0.85; margin-bottom: 0.4vh; }
+    .ctl-value { font-size: clamp(0.8rem, 1.1vw, 1.2rem); color: #ffd700; font-weight: bold; }
+    #tipCanvas { display: block; margin: 0 auto; touch-action: none; cursor: crosshair; }
+    .row { display: flex; gap: 0.5vw; justify-content: space-between; align-items: center; }
+    .row .btn { flex: 1; padding: 1vh 0; }
+    input[type=range] { width: 100%; height: 5vh; accent-color: #ffd700; touch-action: none; }
+    .shoot { font-size: clamp(1.2rem, 2.2vw, 2.4rem); padding: 1.6vh 0; background: #c53030; }
+    .shotinfo { font-size: clamp(0.75rem, 1vw, 1.05rem); line-height: 1.4; min-height: 3em; opacity: 0.9; }
+    .hint { text-align: center; font-size: clamp(0.75rem, 1.1vw, 1.15rem); opacity: 0.8; }
+
+    .overlay {
+      position: fixed; inset: 0; z-index: 50; background: rgba(5, 10, 25, 0.85);
+      display: flex; align-items: center; justify-content: center;
+    }
+    .overlay.hidden { display: none; }
+    .panel {
+      background: linear-gradient(160deg, #22355e, #141c33); border: 3px solid #ffd700; border-radius: 20px;
+      padding: 3vh 3vw; width: min(94vw, 1200px); max-height: 94vh; overflow: auto;
+      display: grid; grid-template-columns: 1.3fr 1fr; gap: 3vw;
+    }
+    .panel h1 { font-size: clamp(1.5rem, 3vw, 3.2rem); color: #ffd700; margin-bottom: 1.2vh; }
+    .panel h2 { font-size: clamp(1.1rem, 1.9vw, 2rem); margin-bottom: 1vh; }
+    .panel p, .panel li { font-size: clamp(0.85rem, 1.35vw, 1.45rem); line-height: 1.45; }
+    .panel ul { list-style: none; margin: 1vh 0 2vh; }
+    .modes { display: grid; grid-template-columns: 1fr 1fr; gap: 1vw; margin-bottom: 2vh; }
+    .mode, .table { background: rgba(255, 255, 255, 0.12); border: 3px solid transparent; }
+    .mode.sel, .table.sel { border-color: #ffd700; background: rgba(255, 215, 0, 0.18); }
+    .actions { display: flex; gap: 1.5vw; flex-wrap: wrap; }
+    .big { font-size: clamp(1.2rem, 2.2vw, 2.4rem); padding: 1.5vh 3vw; }
+    .scores ol { padding-left: 1.6em; }
+    .scores li { margin-bottom: 0.4vh; }
+    .scores li:first-child { color: #ffd700; font-weight: bold; }
+    .scores .empty { opacity: 0.7; font-style: italic; }
+    .scores .total-head { margin-top: 2.5vh; }
+    .scores .note { font-size: 0.6em; opacity: 0.75; }
+    .modal-content .msg { color: #ffb4b4; min-height: 1.4em; }
+
+    .modal {
+      position: fixed; inset: 0; z-index: 100; background: rgba(0, 0, 0, 0.7);
+      display: none; align-items: flex-start; justify-content: center; padding-top: 8vh;
+    }
+    .modal.show { display: flex; }
+    .modal-content {
+      background: #22355e; border: 3px solid #ffd700; border-radius: 20px; padding: 3vh 3vw;
+      text-align: center; width: min(90vw, 600px);
+    }
+    .modal-content h2 { font-size: 2rem; color: #ffd700; margin-bottom: 1vh; }
+    .modal-content p { font-size: 1.3rem; margin-bottom: 1vh; }
+    .modal-buttons { display: flex; gap: 2vw; justify-content: center; }
+
+    /* Spielerauswahl: Knöpfe statt Tastatur, blättern statt scrollen (wie _player_pager) */
+    .modal-content.wide { width: min(96vw, 1200px); }
+    .player-grid { display: flex; flex-wrap: wrap; gap: 0.6vw; justify-content: center; margin: 1vh 0; }
+    .player-group { width: 100%; text-align: left; opacity: 0.7; font-size: 1rem; margin-top: 0.6vh; }
+    .player-choice {
+      background: rgba(255, 255, 255, 0.1); color: #ffffff; border: 2px solid rgba(255, 255, 255, 0.35);
+      border-radius: 10px; padding: 0.8vh 1vw; font-size: clamp(0.85rem, 1.4vw, 1.4rem); cursor: pointer;
+    }
+    .player-choice.sel { border-color: #ffd700; background: rgba(255, 215, 0, 0.25); }
+    .player-pager { display: flex; gap: 2vw; justify-content: center; align-items: center; margin-bottom: 1vh; }
+
+    @media (max-width: 800px) { .panel { grid-template-columns: 1fr; } }
+  </style>
+</head>
+<body>
+  <div id="snow"></div>
+
+  <div class="app">
+    <div class="topbar">
+      <button class="btn secondary" onclick="goBack()">← Scoreboard</button>
+      <div class="title">🎄 Weihnachts-Challenge · <span id="modeTitle">Dreiband</span></div>
+      <div class="stats">
+        <div class="stat"><div class="stat-label">Punkte</div><div class="stat-value" id="score">0</div></div>
+        <div class="stat"><div class="stat-label">Aufnahme</div><div class="stat-value" id="inning">1</div></div>
+        <div class="stat"><div class="stat-label">Serie</div><div class="stat-value" id="series">0</div></div>
+        <div class="stat"><div class="stat-label">HS</div><div class="stat-value" id="hs">0</div></div>
+        <div class="stat"><div class="stat-label">GD</div><div class="stat-value" id="gd">0,000</div></div>
+      </div>
+      <button class="btn secondary" id="soundBtn" onclick="toggleSound()" title="Ton an/aus">🔊</button>
+    </div>
+
+    <div class="main">
+      <div class="table-wrap" id="tableWrap"><canvas id="table"></canvas></div>
+      <div class="controls">
+        <div>
+          <div class="ctl-label">Treffpunkt <span class="ctl-value" id="tipText">Mitte</span></div>
+          <canvas id="tipCanvas"></canvas>
+          <div class="row" style="margin-top:0.6vh">
+            <button class="btn secondary" onclick="setTip(0, 0)">Mitte</button>
+          </div>
+        </div>
+        <div>
+          <div class="ctl-label">Kraft (Queuetempo) <span class="ctl-value" id="powerText"></span></div>
+          <input type="range" id="power" min="0.5" max="7" step="0.05" value="2.6">
+        </div>
+        <div>
+          <div class="ctl-label">Richtung <span class="ctl-value" id="aimText"></span></div>
+          <div class="row">
+            <button class="btn secondary" data-rot="1">⟲ 1°</button>
+            <button class="btn secondary" data-rot="0.05">⟲ ·</button>
+            <button class="btn secondary" data-rot="-0.05">· ⟳</button>
+            <button class="btn secondary" data-rot="-1">1° ⟳</button>
+          </div>
+        </div>
+        <button class="btn shoot" id="shootBtn" onclick="shoot()">STOSS</button>
+        <div class="row">
+          <button class="btn secondary" id="pathsBtn" onclick="togglePaths()">Laufwege: an</button>
+          <button class="btn secondary" id="undoBtn" onclick="again()" style="display:none">↺ Nochmal aufstellen</button>
+        </div>
+        <div class="shotinfo" id="shotInfo"></div>
+      </div>
+    </div>
+    <div id="mess" style="display:none; position:fixed; left:0.5vw; bottom:0.5vh; z-index:40; background:rgba(0,0,0,0.75); color:#7CFC00; font:13px monospace; padding:4px 8px; border-radius:6px; white-space:pre"></div>
+    <div class="hint" id="hint">Auf den Tisch tippen oder ziehen = Richtung · Treffpunkt und Kraft rechts · STOSS · während des Laufs tippen = schneller</div>
+  </div>
+
+  <!-- Start / Ende -->
+  <div class="overlay" id="overlay">
+    <div class="panel">
+      <div>
+        <h1 id="overlayTitle">🎄 Weihnachts-Challenge</h1>
+        <p id="overlayText">Echte Karambol-Physik vom Simulator: Effet, Squirt, Throw und eine Bande, die bei hohem Tempo flacher kommt.</p>
+        <ul>
+          <li>🏆 6 Challenges: drei Disziplinen auf zwei Tischgrößen – jede darfst du <strong>einmal</strong> spielen. In der Gesamtwertung zählt das Match-Billard doppelt.</li>
+          <li>⚪ Du spielst <strong>Weiß</strong>, 10 Aufnahmen. Wer punktet, bleibt dran: der 1. Punkt der Serie zählt 1, der 2. zählt 2 … der 5. zählt 5 – dann Feuerwerk und neuer Anstoß.</li>
+          <li>✘ Fehlstoß: Stoß bis zu 2-mal wiederholen, danach neuer Anstoß und nächste Aufnahme.</li>
+          <li>🎯 Treffpunkt auf dem Ball rechts antippen: Effet und Höhe (Rand = Kicksgrenze).</li>
+          <li>↻ Richtung auf dem Tisch, fein mit den Pfeilen. Die Ziellinie zeigt die Queue-Richtung, ohne Squirt!</li>
+          <li>✋ Training: Bälle antippen und ziehen = frei aufstellen.</li>
+        </ul>
+        <div class="modes" id="tables">
+          <button class="btn table" data-table="match">Match-Billard 2,84 × 1,42</button>
+          <button class="btn table" data-table="klein">Kleiner Tisch 2,10 × 1,05</button>
+        </div>
+        <div class="modes" id="modes">
+          <button class="btn mode" data-mode="dreiband">Dreiband</button>
+          <button class="btn mode" data-mode="einband">Einband</button>
+          <button class="btn mode" data-mode="frei">Freie Partie</button>
+          <button class="btn mode" data-mode="training">Training (Dreiband)</button>
+        </div>
+        <div class="actions">
+          <button class="btn green big" onclick="requestStart()" id="startBtn">Anstoß! 🎱</button>
+          <button class="btn secondary big" onclick="goBack()">Zurück</button>
+        </div>
+      </div>
+      <div class="scores">
+        <h2>🏆 Bestenliste <span id="scoresMode"></span></h2>
+        <ol id="highscoresList"></ol>
+        <h2 class="total-head">🎄 Gesamtwertung <span class="note">(Match-Billard ×2)</span></h2>
+        <ol id="totalList"></ol>
+      </div>
+    </div>
+  </div>
+
+  <!-- Namenseingabe -->
+  <div class="modal" id="nameModal">
+    <div class="modal-content">
+      <h2 id="nameTitle">🎄 Wer spielt?</h2>
+      <p id="finalText"></p>
+      <div class="player-grid" id="playerGrid"></div>
+      <div class="player-pager" id="playerPager"></div>
+      <p class="msg" id="nameMsg"></p>
+      <div class="modal-buttons">
+        <button class="btn secondary" id="nameCancel" onclick="closeNameModal()">Abbrechen</button>
+        <button class="btn green" id="nameOk" onclick="nameOk()">Anstoß! 🎱</button>
+      </div>
+    </div>
+  </div>
+
+  <script src="/carom_physics.js"></script>
+  <script>
+    const CP = window.CaromPhysics;
+    const P = CP.PARAMS;
+    // Spielfläche (m), Bandennase bis Bandennase, y nach oben
+    const TABLES = {
+      match: { X: 2.84, Y: 1.42, name: 'Match' },
+      klein: { X: 2.10, Y: 1.05, name: 'Klein' }
+    };
+    const TABLE_KEY = 'christmasDreibandTable';
+    let table = TABLES[localStorage.getItem(TABLE_KEY)] ? localStorage.getItem(TABLE_KEY) : 'match';
+    let X = TABLES[table].X, Y = TABLES[table].Y;
+    const R = P.R;
+    const RAIL = 0.15;                           // gezeichnete Bande samt Holz
+    const INNINGS = 10;
+    const API = '/api/christmas_challenge';
+    const LOCATION = new URLSearchParams(location.search).get('location') || '';
+    const SERIES_MAX = 5;                              // 5. Punkt einer Serie: Feuerwerk, neuer Anstoß
+    const RETRIES = 2;                                 // Wiederholungen nach Fehlstoß
+    const MODES = {
+      dreiband: { name: 'Dreiband', need: 3, ranked: true },
+      einband:  { name: 'Einband', need: 1, ranked: true },
+      frei:     { name: 'Freie Partie', need: 0, ranked: true },
+      training: { name: 'Dreiband (Training)', need: 3, ranked: false }
+    };
+    // Anfangsstellung Dreiband: Rot auf dem Fußpunkt, Gelb auf dem Kopfpunkt, Weiß daneben
+    // (18,2 cm auf dem Match-Billard, auf dem kleinen Tisch maßstäblich verkleinert)
+    const start = () => [[X / 4, Y / 2 - 0.182 * Y / 1.42], [X / 4, Y / 2], [3 * X / 4, Y / 2]];
+    const STYLE = [
+      { name: 'Weiß', color: '#eeeee6', glow: '#ffffff', dot: '#c53030', line: 'rgba(255,255,255,0.85)' },
+      { name: 'Gelb', color: '#e8b81e', glow: '#fff1a0', dot: '#8a5a00', line: 'rgba(255,215,0,0.8)' },
+      { name: 'Rot',  color: '#c62828', glow: '#ff8a8a', dot: '#5a0000', line: 'rgba(255,90,90,0.8)' }
+    ];
+
+    const canvas = document.getElementById('table');
+    const ctx = canvas.getContext('2d');
+    const tipCanvas = document.getElementById('tipCanvas');
+    const tctx = tipCanvas.getContext('2d');
+    let scale = 1, dpr = 1, tableLayer = null;
+
+    let mode = 'dreiband';
+    let pos = start();          // Ruhelage
+    let shown = null;                              // Lage beim Abspielen
+    let prev = null;                               // Training: Lage und Einstellungen vor dem Stoß
+    let aimPhi = 0;                                // Grad, gegen den Uhrzeigersinn ab +x
+    let tipSide = 0, tipHeight = 0;                // Bruchteil der Kicksgrenze, −1…1
+    let state = 'over';                            // idle | rolling | over
+    let sim = null, tPlay = 0, playSpeed = 1, evIdx = 0, paths = null, showPaths = true;
+    let shot = null;
+    let score = 0, inning = 1, series = 0, hs = 0, retries = 0;
+    let dots = [0, 1, 2].map(() => [[0, 0, 1], [0, 0, -1], [1, 0, 0]]);
+    let particles = [], floaters = [];
+    let soundOn = true, lastT = 0;
+
+    // ---------- Geometrie ----------
+    const sx = x => (RAIL + x) * scale;
+    const sy = y => (RAIL + Y - y) * scale;
+
+    function resize() {
+      const wrap = document.getElementById('tableWrap');
+      const TW = X + 2 * RAIL, TH = Y + 2 * RAIL;
+      scale = Math.min(wrap.clientWidth / TW, wrap.clientHeight / TH);
+      dpr = window.devicePixelRatio || 1;
+      const cw = Math.floor(TW * scale), ch = Math.floor(TH * scale);
+      canvas.style.width = cw + 'px'; canvas.style.height = ch + 'px';
+      canvas.width = Math.floor(cw * dpr); canvas.height = Math.floor(ch * dpr);
+      renderTableLayer();
+      const ts = Math.min(document.querySelector('.controls').clientWidth * 0.8, window.innerHeight * 0.26);
+      tipCanvas.style.width = ts + 'px'; tipCanvas.style.height = ts + 'px';
+      tipCanvas.width = Math.floor(ts * dpr); tipCanvas.height = Math.floor(ts * dpr);
+      drawTip();
+    }
+
+    function renderTableLayer() {
+      tableLayer = document.createElement('canvas');
+      tableLayer.width = canvas.width; tableLayer.height = canvas.height;
+      const c = tableLayer.getContext('2d');
+      c.scale(dpr, dpr);
+      const TW = (X + 2 * RAIL) * scale, TH = (Y + 2 * RAIL) * scale;
+      const wood = c.createLinearGradient(0, 0, 0, TH);
+      wood.addColorStop(0, '#6b3519'); wood.addColorStop(0.5, '#4c2610'); wood.addColorStop(1, '#341a0a');
+      c.fillStyle = wood; roundRect(c, 0, 0, TW, TH, 0.06 * scale); c.fill();
+      // Gummibande
+      const cush = 0.045 * scale;
+      c.fillStyle = '#1f6a8a';
+      c.fillRect(sx(0) - cush, sy(Y) - cush, X * scale + 2 * cush, Y * scale + 2 * cush);
+      // Tuch (blau wie im Turnier)
+      const cloth = c.createRadialGradient(TW / 2, TH / 2, 20, TW / 2, TH / 2, TW / 1.7);
+      cloth.addColorStop(0, '#2b7fae'); cloth.addColorStop(1, '#1b5a80');
+      c.fillStyle = cloth; c.fillRect(sx(0), sy(Y), X * scale, Y * scale);
+      c.strokeStyle = 'rgba(0,0,0,0.25)'; c.lineWidth = 2;
+      c.strokeRect(sx(0), sy(Y), X * scale, Y * scale);
+      // Diamanten (8 × 4 Felder), 8,5 cm hinter der Bandennase
+      c.fillStyle = '#f4f1e1';
+      const dd = 0.085;
+      for (let i = 0; i <= 8; i++) {
+        dia(c, sx(i * X / 8), sy(-dd)); dia(c, sx(i * X / 8), sy(Y + dd));
+      }
+      for (let i = 1; i < 4; i++) { dia(c, sx(-dd), sy(i * Y / 4)); dia(c, sx(X + dd), sy(i * Y / 4)); }
+      // Punkte: Kopf-, Mittel-, Fußpunkt
+      c.fillStyle = 'rgba(255,255,255,0.35)';
+      [[X / 4, Y / 2], [X / 2, Y / 2], [3 * X / 4, Y / 2]].forEach(([x, y]) => { c.beginPath(); c.arc(sx(x), sy(y), 2, 0, 7); c.fill(); });
+    }
+    function dia(c, x, y) {
+      const s = 0.012 * scale;
+      c.beginPath(); c.moveTo(x, y - s); c.lineTo(x + s * 0.7, y); c.lineTo(x, y + s); c.lineTo(x - s * 0.7, y); c.closePath(); c.fill();
+    }
+    function roundRect(c, x, y, w, h, r) {
+      c.beginPath(); c.moveTo(x + r, y);
+      c.arcTo(x + w, y, x + w, y + h, r); c.arcTo(x + w, y + h, x, y + h, r);
+      c.arcTo(x, y + h, x, y, r); c.arcTo(x, y, x + w, y, r); c.closePath();
+    }
+
+    // ---------- Treffpunkt (Effet / Höhe) ----------
+    function setTip(s, h) {
+      const n = Math.hypot(s, h);
+      if (n > 1) { s /= n; h /= n; }
+      tipSide = s; tipHeight = h;
+      const pct = v => Math.round(Math.abs(v) * 100) + ' %';
+      const parts = [];
+      if (Math.abs(s) >= 0.01) parts.push(pct(s) + (s > 0 ? ' rechts' : ' links'));
+      if (Math.abs(h) >= 0.01) parts.push(pct(h) + (h > 0 ? ' hoch' : ' tief'));
+      document.getElementById('tipText').textContent = parts.length ? parts.join(' · ') : 'Mitte';
+      drawTip();
+    }
+
+    function drawTip() {
+      const w = tipCanvas.width, c = tctx, r = w * 0.46, cx = w / 2, cy = w / 2;
+      c.setTransform(1, 0, 0, 1, 0, 0); c.clearRect(0, 0, w, w);
+      const g = c.createRadialGradient(cx - r * 0.35, cy - r * 0.35, r * 0.1, cx, cy, r);
+      g.addColorStop(0, '#ffffff'); g.addColorStop(1, '#c9c9bd');
+      c.fillStyle = g; c.beginPath(); c.arc(cx, cy, r, 0, 7); c.fill();
+      const lim = r * P.kickLimit;
+      c.setLineDash([6 * dpr, 6 * dpr]); c.strokeStyle = 'rgba(197,48,48,0.7)'; c.lineWidth = 2 * dpr;
+      c.beginPath(); c.arc(cx, cy, lim, 0, 7); c.stroke(); c.setLineDash([]);
+      c.strokeStyle = 'rgba(0,0,0,0.25)'; c.lineWidth = 1 * dpr;
+      c.beginPath(); c.moveTo(cx - r, cy); c.lineTo(cx + r, cy); c.moveTo(cx, cy - r); c.lineTo(cx, cy + r); c.stroke();
+      const px = cx + tipSide * lim, py = cy - tipHeight * lim;
+      c.fillStyle = '#2d64fb'; c.beginPath(); c.arc(px, py, r * 0.17, 0, 7); c.fill();
+      c.strokeStyle = '#ffffff'; c.lineWidth = 2 * dpr; c.stroke();
+    }
+
+    function tipFromEvent(e) {
+      const rect = tipCanvas.getBoundingClientRect();
+      const r = rect.width * 0.46 * P.kickLimit;
+      setTip((e.clientX - rect.left - rect.width / 2) / r, -(e.clientY - rect.top - rect.height / 2) / r);
+    }
+    let tipDrag = false;
+    tipCanvas.addEventListener('pointerdown', e => { tipDrag = true; tipCanvas.setPointerCapture(e.pointerId); tipFromEvent(e); });
+    tipCanvas.addEventListener('pointermove', e => { if (tipDrag) tipFromEvent(e); });
+    tipCanvas.addEventListener('pointerup', () => { tipDrag = false; });
+
+    // ---------- Kraft / Richtung ----------
+    const powerEl = document.getElementById('power');
+    function updatePower() {
+      document.getElementById('powerText').textContent = Number(powerEl.value).toFixed(2).replace('.', ',') + ' m/s';
+    }
+    powerEl.addEventListener('input', updatePower);
+
+    function setAim(deg) {
+      aimPhi = ((deg % 360) + 360) % 360;
+      document.getElementById('aimText').textContent = aimPhi.toFixed(2).replace('.', ',') + '°';
+    }
+
+    // Halten = wiederholen
+    document.querySelectorAll('[data-rot]').forEach(b => {
+      let timer = null, delay = null;
+      const stepRot = () => setAim(aimPhi + Number(b.dataset.rot));
+      const stop = () => { clearTimeout(delay); clearInterval(timer); timer = delay = null; };
+      b.addEventListener('pointerdown', () => {
+        stepRot();
+        delay = setTimeout(() => { timer = setInterval(stepRot, 60); }, 350);
+      });
+      ['pointerup', 'pointerleave', 'pointercancel'].forEach(ev => b.addEventListener(ev, stop));
+    });
+
+    function toTable(e) {
+      const rect = canvas.getBoundingClientRect();
+      return { x: (e.clientX - rect.left) / scale - RAIL, y: Y - ((e.clientY - rect.top) / scale - RAIL) };
+    }
+    let aimDrag = false, ballDrag = -1;
+    canvas.addEventListener('pointerdown', e => {
+      ensureAudio();
+      if (state === 'rolling') { playSpeed = playSpeed === 1 ? 4 : 1; return; }
+      if (state !== 'idle') return;
+      canvas.setPointerCapture(e.pointerId);
+      if (!MODES[mode].ranked) {
+        // Training: Ball antippen und ziehen = frei aufstellen (Fangradius großzügig für Finger)
+        const p = toTable(e);
+        const d = pos.map(b => Math.hypot(p.x - b[0], p.y - b[1]));
+        const i = d.indexOf(Math.min(...d));
+        if (d[i] < 2.5 * R) { ballDrag = i; return; }
+      }
+      aimDrag = true; aimAt(e);
+    });
+    canvas.addEventListener('pointermove', e => { if (ballDrag >= 0) placeBall(e); else if (aimDrag) aimAt(e); });
+    canvas.addEventListener('pointerup', () => { aimDrag = false; ballDrag = -1; });
+    canvas.addEventListener('pointercancel', () => { aimDrag = false; ballDrag = -1; });
+    function placeBall(e) {
+      const p = toTable(e);
+      const x = Math.min(X - R, Math.max(R, p.x)), y = Math.min(Y - R, Math.max(R, p.y));
+      // nicht in einen anderen Ball hinein
+      if (pos.some((b, j) => j !== ballDrag && Math.hypot(x - b[0], y - b[1]) < 2 * R + 0.002)) return;
+      pos[ballDrag] = [x, y]; paths = null;
+    }
+    function aimAt(e) {
+      const p = toTable(e), c = pos[0];
+      if (Math.hypot(p.x - c[0], p.y - c[1]) < R) return;
+      setAim(Math.atan2(p.y - c[1], p.x - c[0]) * 180 / Math.PI);
+    }
+
+    window.addEventListener('keydown', e => {
+      if (document.getElementById('nameModal').classList.contains('show')) return;
+      const k = e.shiftKey ? 1 : 0.05;
+      if (e.key === 'ArrowLeft') { setAim(aimPhi + k); e.preventDefault(); }
+      if (e.key === 'ArrowRight') { setAim(aimPhi - k); e.preventDefault(); }
+      if (e.key === ' ') { shoot(); e.preventDefault(); }
+    });
+
+    // ---------- Stoß ----------
+    function shoot() {
+      if (state !== 'idle') return;
+      ensureAudio();
+      prev = { pos: pos.map(p => p.slice()), score, inning, series, hs, retries,
+               aim: aimPhi, side: tipSide, height: tipHeight, power: powerEl.value };
+      const K = P.kickLimit;
+      const m0 = performance.now();
+      sim = CP.simulate(pos.map(p => ({ r: p })),
+        { cue: 0, V0: Number(powerEl.value), phi: aimPhi, side: tipSide * K, height: tipHeight * K },
+        { X, Y });
+      const m1 = performance.now();
+      paths = samplePaths(sim);
+      if (MESS) mess.calc = `Stoß: Physik ${(m1 - m0).toFixed(0)} ms, Laufwege ${(performance.now() - m1).toFixed(0)} ms ` +
+        `(${sim.events.length} Ereignisse, ${sim.duration.toFixed(1)} s Lauf)`;
+      tPlay = 0; playSpeed = 1; evIdx = 1;
+      shot = { hits: [], cushions: 0, carom: false };
+      state = 'rolling';
+      sfx('cue', Number(powerEl.value) / 7);
+      document.getElementById('shotInfo').textContent = '';
+      updateButtons();
+    }
+
+    function samplePaths(s) {
+      const out = [[], [], []], dt = 0.01;
+      for (let t = 0; t <= s.duration + dt; t += dt) {
+        const st = CP.stateAt(s, Math.min(t, s.duration));
+        st.forEach((b, i) => out[i].push([t, b.r[0], b.r[1]]));
+      }
+      return out;
+    }
+
+    function handleEvent(ev) {
+      if (ev.type === 'cushion') {
+        if (ev.speed > 0.15) sfx('cushion', ev.speed / 3);
+        if (ev.i === 0 && !shot.carom && shot.hits.length < 2) shot.cushions++;
+        return;
+      }
+      if (ev.type !== 'ball') return;
+      sfx('ball', ev.speed / 4);
+      if (ev.i !== 0 && ev.j !== 0) return;
+      const other = ev.i === 0 ? ev.j : ev.i;
+      if (shot.hits.includes(other) || shot.hits.length >= 2) return;
+      shot.hits.push(other);
+      if (shot.hits.length === 2) {
+        if (shot.cushions >= MODES[mode].need) scorePoint();
+      }
+    }
+
+    // progressiv: der n-te Punkt einer Serie zählt n
+    function scorePoint() {
+      shot.carom = true;
+      series++; score += series; hs = Math.max(hs, series);
+      const b = shown[0];
+      const full = series >= SERIES_MAX;
+      burst(b.r[0], b.r[1], full ? ['#ffd700', '#ffffff', '#ff6b6b'] : ['#ffffff', '#bde3ff', '#ffd700'], full ? 120 : 50);
+      if (full) { burst(b.r[0] - 0.3, b.r[1] + 0.2, ['#4dff88', '#4db8ff', '#ff7af5'], 80); burst(b.r[0] + 0.3, b.r[1] - 0.1, ['#ffd700', '#ff4d4d'], 80); }
+      floater(b.r[0], b.r[1] + 0.12, full ? `🎆 ${SERIES_MAX}er-Serie! +${series}` : `+${series}`, '#ffd700', full ? 44 : 38);
+      if (series >= 2 && !full) floater(b.r[0], b.r[1] + 0.03, `Serie ${series} 🔥`, '#ff6b6b', 30);
+      sfx(full ? 'big' : 'carom');
+      updateHud();
+    }
+
+    function finishShot() {
+      pos = sim.snaps[sim.snaps.length - 1].balls.map(b => [b.r[0], b.r[1]]);
+      const names = shot.hits.map(i => STYLE[i].name);
+      let info;
+      if (shot.carom) {
+        info = `✔ ${names.join(' → ')} · ${series}. Punkt der Serie: +${series}`;
+      } else if (shot.hits.length === 2) {
+        info = '✘ Beide Bälle, aber zu wenig Banden';
+      } else if (shot.hits.length === 1) {
+        info = `✘ Nur ${names[0]} getroffen`;
+      } else {
+        info = '✘ Kein Ball getroffen';
+      }
+
+      // Bälle frozen? → neu aufstellen (vereinfacht: Anfangsstellung)
+      if (frozen()) {
+        pos = start();
+        floater(X / 2, Y * 0.63, 'Bälle frozen – neu aufgestellt', '#ffffff', 30);
+      }
+      shown = null;
+
+      if (shot.carom) {
+        retries = 0;
+        saveProgress(false);
+        if (series >= SERIES_MAX) return endSeries(info + ' · Serie komplett – neuer Anstoß');
+      } else if (retries < RETRIES) {
+        // Fehlstoß: Lage und Einstellungen vor dem Stoß, Serie läuft weiter
+        retries++;
+        pos = prev.pos.map(p => p.slice()); paths = null;
+        dots = [0, 1, 2].map(() => [[0, 0, 1], [0, 0, -1], [1, 0, 0]]);
+        setAim(prev.aim); setTip(prev.side, prev.height);
+        powerEl.value = prev.power; updatePower();
+        document.getElementById('shotInfo').textContent = `${info} – Wiederholung ${retries} von ${RETRIES}`;
+        state = 'idle';
+        updateHud(); updateButtons();
+        return;
+      } else {
+        if (series >= 2) floater(pos[0][0], pos[0][1] + 0.1, `Serie ${series} beendet`, '#a0aec0', 28);
+        return endSeries(info + ' – neuer Anstoß');
+      }
+      document.getElementById('shotInfo').textContent = info;
+      state = 'idle';
+      aimAtNearest();
+      updateHud(); updateButtons();
+    }
+
+    // Serie vorbei (5 Punkte oder dritter Fehlstoß): Anfangsstellung, nächste Aufnahme
+    function endSeries(info) {
+      document.getElementById('shotInfo').textContent = info;
+      series = 0; retries = 0;
+      pos = start(); paths = null;
+      dots = [0, 1, 2].map(() => [[0, 0, 1], [0, 0, -1], [1, 0, 0]]);
+      if (MODES[mode].ranked && inning >= INNINGS) {
+        state = 'over'; updateHud(); updateButtons();
+        saveProgress(true);
+        setTimeout(gameOver, 1200);
+        return;
+      }
+      saveProgress(false);
+      inning++;
+      state = 'idle';
+      setTip(0, 0);
+      aimAtNearest();
+      updateHud(); updateButtons();
+    }
+
+    function frozen() {
+      for (let i = 0; i < 3; i++) for (let j = i + 1; j < 3; j++)
+        if (Math.hypot(pos[i][0] - pos[j][0], pos[i][1] - pos[j][1]) < 2 * R + 0.001) return true;
+      return false;
+    }
+
+    function aimAtNearest() {
+      // nach jedem Stoß zunächst auf Rot zielen (wie beim Anstoß)
+      const c = pos[0], b = pos[2];
+      setAim(Math.atan2(b[1] - c[1], b[0] - c[0]) * 180 / Math.PI);
+    }
+
+    // Training: Lage vor dem letzten Stoß samt Richtung, Treffpunkt und Kraft wiederherstellen —
+    // beliebig oft, damit derselbe Stoß mit kleinen Änderungen wiederholt werden kann
+    function again() {
+      if (state !== 'idle' || !prev || MODES[mode].ranked) return;
+      ({ score, inning, series, hs, retries } = prev);
+      pos = prev.pos.map(p => p.slice()); paths = null;
+      dots = [0, 1, 2].map(() => [[0, 0, 1], [0, 0, -1], [1, 0, 0]]);
+      setAim(prev.aim); setTip(prev.side, prev.height);
+      powerEl.value = prev.power; updatePower();
+      updateHud();
+      document.getElementById('shotInfo').textContent = 'Letzter Stoß neu aufgestellt – Einstellungen wie zuvor';
+      updateButtons();
+    }
+
+    function togglePaths() {
+      showPaths = !showPaths;
+      document.getElementById('pathsBtn').textContent = 'Laufwege: ' + (showPaths ? 'an' : 'aus');
+    }
+
+    function updateButtons() {
+      document.getElementById('shootBtn').disabled = state !== 'idle';
+      const u = document.getElementById('undoBtn');
+      u.style.display = MODES[mode].ranked ? 'none' : '';
+      u.disabled = !prev || state !== 'idle';
+    }
+
+    // ---------- Ballorientierung (Punkte auf den Bällen zeigen Drehung) ----------
+    function spinDots(states, dt) {
+      states.forEach((b, i) => {
+        const w = b.w, n = Math.hypot(w[0], w[1], w[2]);
+        if (n < 1e-6) return;
+        const a = n * dt, k = [w[0] / n, w[1] / n, w[2] / n], c = Math.cos(a), s = Math.sin(a);
+        dots[i] = dots[i].map(v => {
+          const kv = k[0] * v[0] + k[1] * v[1] + k[2] * v[2];
+          const cr = [k[1] * v[2] - k[2] * v[1], k[2] * v[0] - k[0] * v[2], k[0] * v[1] - k[1] * v[0]];
+          return [0, 1, 2].map(j => v[j] * c + cr[j] * s + k[j] * kv * (1 - c));
+        });
+      });
+    }
+
+    // ---------- Zeichnen ----------
+    function draw(time) {
+      ctx.setTransform(1, 0, 0, 1, 0, 0);
+      ctx.clearRect(0, 0, canvas.width, canvas.height);
+      if (tableLayer) ctx.drawImage(tableLayer, 0, 0);
+      ctx.setTransform(dpr, 0, 0, dpr, 0, 0);
+      drawLights(time);
+
+      const balls = shown ? shown.map(b => b.r) : pos;
+      if (showPaths && paths) drawPaths();
+      if (state === 'idle') drawAim();
+      balls.forEach((p, i) => drawBall(p, i));
+
+      for (const p of particles) {
+        ctx.globalAlpha = Math.max(0, p.life / p.max);
+        ctx.fillStyle = p.color;
+        ctx.beginPath(); ctx.arc(sx(p.x), sy(p.y), p.size, 0, 7); ctx.fill();
+      }
+      ctx.globalAlpha = 1;
+      ctx.textAlign = 'center';
+      for (const f of floaters) {
+        ctx.globalAlpha = Math.min(1, f.life);
+        ctx.font = `bold ${f.size * scale / 400}px Arial`;
+        ctx.lineWidth = 5; ctx.strokeStyle = 'rgba(0,0,0,0.6)';
+        ctx.strokeText(f.text, sx(f.x), sy(f.y));
+        ctx.fillStyle = f.color; ctx.fillText(f.text, sx(f.x), sy(f.y));
+      }
+      ctx.globalAlpha = 1;
+    }
+
+    function drawLights(time) {
+      const colors = ['#ff4d4d', '#ffd700', '#4dff88', '#4db8ff', '#ff7af5'];
+      const TW = (X + 2 * RAIL) * scale, TH = (Y + 2 * RAIL) * scale, m = 0.025 * scale, stp = 0.12 * scale;
+      const pts = [];
+      for (let x = 2 * m; x < TW - 2 * m; x += stp) pts.push([x, m]);
+      for (let y = 2 * m; y < TH - 2 * m; y += stp) pts.push([TW - m, y]);
+      for (let x = TW - 2 * m; x > 2 * m; x -= stp) pts.push([x, TH - m]);
+      for (let y = TH - 2 * m; y > 2 * m; y -= stp) pts.push([m, y]);
+      const phase = Math.floor(time / 220);
+      pts.forEach(([x, y], i) => {
+        const on = (i + phase) % 3 !== 0;
+        ctx.fillStyle = colors[i % colors.length];
+        ctx.globalAlpha = on ? 0.95 : 0.2;
+        ctx.beginPath(); ctx.arc(x, y, (on ? 0.009 : 0.007) * scale, 0, 7); ctx.fill();
+      });
+      ctx.globalAlpha = 1;
+    }
+
+    function drawPaths() {
+      const tEnd = state === 'rolling' ? tPlay : Infinity;
+      ctx.lineWidth = Math.max(1.5, 0.004 * scale);
+      paths.forEach((pts, i) => {
+        const a = pts[0], z = pts[pts.length - 1];
+        if (Math.hypot(z[1] - a[1], z[2] - a[2]) < 0.01 && pts.every(p => p[1] === a[1])) return;
+        ctx.strokeStyle = STYLE[i].line;
+        ctx.globalAlpha = state === 'rolling' ? 0.8 : 0.55;
+        ctx.beginPath(); ctx.moveTo(sx(a[1]), sy(a[2]));
+        for (const p of pts) { if (p[0] > tEnd) break; ctx.lineTo(sx(p[1]), sy(p[2])); }
+        ctx.stroke();
+      });
+      ctx.globalAlpha = 1;
+    }
+
+    function drawBall(p, i) {
+      const x = sx(p[0]), y = sy(p[1]), r = R * scale, st = STYLE[i];
+      ctx.fillStyle = 'rgba(0,0,0,0.28)';
+      ctx.beginPath(); ctx.ellipse(x + r * 0.25, y + r * 0.3, r, r * 0.9, 0, 0, 7); ctx.fill();
+      const g = ctx.createRadialGradient(x - r * 0.4, y - r * 0.4, r * 0.1, x, y, r);
+      g.addColorStop(0, '#ffffff'); g.addColorStop(0.3, st.glow); g.addColorStop(1, st.color);
+      ctx.fillStyle = g; ctx.beginPath(); ctx.arc(x, y, r, 0, 7); ctx.fill();
+      ctx.fillStyle = st.dot;
+      for (const v of dots[i]) {
+        if (v[2] <= 0.05) continue;
+        ctx.globalAlpha = Math.min(1, v[2] * 1.6);
+        ctx.beginPath();
+        ctx.ellipse(x + v[0] * r * 0.92, y - v[1] * r * 0.92, r * 0.17, r * 0.17 * Math.max(0.3, v[2]),
+                    Math.atan2(-v[1], v[0]), 0, 7);
+        ctx.fill();
+      }
+      ctx.globalAlpha = 1;
+    }
+
+    function drawAim() {
+      const c = pos[0], a = aimPhi * Math.PI / 180, d = [Math.cos(a), Math.sin(a)];
+      // erster Kontakt: Ball (Geisterball) oder Bande
+      let best = Infinity, hitBall = -1;
+      for (let i = 1; i < 3; i++) {
+        const f = [c[0] - pos[i][0], c[1] - pos[i][1]];
+        const fd = f[0] * d[0] + f[1] * d[1];
+        const disc = fd * fd - (f[0] * f[0] + f[1] * f[1] - 4 * R * R);
+        if (disc < 0) continue;
+        const s = -fd - Math.sqrt(disc);
+        if (s > 0 && s < best) { best = s; hitBall = i; }
+      }
+      for (let ax = 0; ax < 2; ax++) {
+        if (Math.abs(d[ax]) < 1e-9) continue;
+        const lim = d[ax] > 0 ? (ax ? Y : X) - R : R;
+        const s = (lim - c[ax]) / d[ax];
+        if (s > 0 && s < best) { best = s; hitBall = -1; }
+      }
+      const gx = c[0] + d[0] * best, gy = c[1] + d[1] * best;
+      ctx.setLineDash([8, 8]); ctx.strokeStyle = 'rgba(255,255,255,0.7)'; ctx.lineWidth = 2;
+      ctx.beginPath(); ctx.moveTo(sx(c[0]), sy(c[1])); ctx.lineTo(sx(gx), sy(gy)); ctx.stroke();
+      ctx.setLineDash([]);
+      if (hitBall > 0) {
+        ctx.strokeStyle = 'rgba(255,255,255,0.8)'; ctx.lineWidth = 1.5;
+        ctx.beginPath(); ctx.arc(sx(gx), sy(gy), R * scale, 0, 7); ctx.stroke();
+        const o = pos[hitBall], n = [o[0] - gx, o[1] - gy], l = Math.hypot(n[0], n[1]);
+        ctx.strokeStyle = STYLE[hitBall].line; ctx.setLineDash([4, 6]);
+        ctx.beginPath(); ctx.moveTo(sx(o[0]), sy(o[1]));
+        ctx.lineTo(sx(o[0] + n[0] / l * 0.3), sy(o[1] + n[1] / l * 0.3)); ctx.stroke();
+        ctx.setLineDash([]);
+      }
+      // Queue, seitlich versetzt um den Treffpunkt
+      const right = [d[1], -d[0]], off = tipSide * P.kickLimit * R;
+      const p0 = [c[0] - d[0] * (R + 0.03) + right[0] * off, c[1] - d[1] * (R + 0.03) + right[1] * off];
+      const p1 = [p0[0] - d[0] * 1.1, p0[1] - d[1] * 1.1];
+      const grad = ctx.createLinearGradient(sx(p0[0]), sy(p0[1]), sx(p1[0]), sy(p1[1]));
+      grad.addColorStop(0, '#f0e0c0'); grad.addColorStop(0.7, '#c49a6c'); grad.addColorStop(1, '#3b2414');
+      ctx.strokeStyle = grad; ctx.lineCap = 'round'; ctx.lineWidth = Math.max(3, 0.013 * scale);
+      ctx.beginPath(); ctx.moveTo(sx(p0[0]), sy(p0[1])); ctx.lineTo(sx(p1[0]), sy(p1[1])); ctx.stroke();
+      ctx.strokeStyle = '#2d64fb'; ctx.beginPath(); ctx.moveTo(sx(p0[0]), sy(p0[1]));
+      ctx.lineTo(sx(p0[0] - d[0] * 0.012), sy(p0[1] - d[1] * 0.012)); ctx.stroke();
+      ctx.lineCap = 'butt';
+    }
+
+    // ---------- Effekte ----------
+    function burst(x, y, colors, n) {
+      for (let i = 0; i < n; i++) {
+        const a = Math.random() * Math.PI * 2, s = 0.3 + Math.random() * 1.2;
+        particles.push({ x, y, vx: Math.cos(a) * s, vy: Math.sin(a) * s, life: 0.8 + Math.random() * 0.7,
+                         max: 1.5, color: colors[i % colors.length], size: 2 + Math.random() * 4 });
+      }
+    }
+    function floater(x, y, text, color, size) { floaters.push({ x, y, text, color, size, life: 1.8 }); }
+
+    // ---------- Hauptschleife ----------
+    // Messmodus (?mess): Bildrate, Zeichenzeit und Rechenzeit je Stoß, für die Pi-4-Scoreboards
+    const MESS = new URLSearchParams(location.search).has('mess');
+    const mess = { frames: 0, worst: 0, drawMs: 0, since: 0, calc: 'Stoß: noch keiner' };
+    if (MESS) document.getElementById('mess').style.display = 'block';
+    function messFrame(t, dtMs, drawMs) {
+      mess.frames++; mess.drawMs += drawMs;
+      if (dtMs < 1000) mess.worst = Math.max(mess.worst, dtMs);
+      if (t - mess.since < 1000) return;
+      const fps = mess.frames * 1000 / (t - mess.since);
+      document.getElementById('mess').textContent =
+        `${fps.toFixed(0)} Bilder/s · längstes Bild ${mess.worst.toFixed(0)} ms · Zeichnen Ø ${(mess.drawMs / mess.frames).toFixed(1)} ms\n` +
+        `${canvas.width}×${canvas.height} px (dpr ${dpr}) · ${state}\n${mess.calc}`;
+      mess.frames = 0; mess.worst = 0; mess.drawMs = 0; mess.since = t;
+    }
+
+    function loop(t) {
+      const dtMs = t - lastT;
+      const dt = Math.min((t - lastT) / 1000 || 0, 0.1);
+      lastT = t;
+      if (state === 'rolling') {
+        const before = tPlay;
+        tPlay = Math.min(tPlay + dt * playSpeed, sim.duration + 0.4);
+        const tc = Math.min(tPlay, sim.duration);
+        shown = CP.stateAt(sim, tc);
+        while (evIdx < sim.events.length && sim.events[evIdx].t <= tc) handleEvent(sim.events[evIdx++]);
+        spinDots(shown, Math.min(tPlay, sim.duration) - Math.min(before, sim.duration));
+        if (tPlay >= sim.duration + 0.4) finishShot();
+      }
+      for (const p of particles) { p.x += p.vx * dt; p.y += p.vy * dt; p.vx *= 0.95; p.vy *= 0.95; p.life -= dt; }
+      particles = particles.filter(p => p.life > 0);
+      for (const f of floaters) { f.y += 0.08 * dt; f.life -= dt; }
+      floaters = floaters.filter(f => f.life > 0);
+      const d0 = MESS ? performance.now() : 0;
+      draw(t);
+      if (MESS) messFrame(t, dtMs, performance.now() - d0);
+      requestAnimationFrame(loop);
+    }
+
+    // ---------- Spielablauf ----------
+    function selectMode(m) {
+      mode = m;
+      document.querySelectorAll('.mode').forEach(b => b.classList.toggle('sel', b.dataset.mode === m));
+      document.getElementById('scoresMode').textContent = '– ' + MODES[m].name + ' · ' + TABLES[table].name;
+      showHighscores();
+    }
+    document.querySelectorAll('.mode').forEach(b => b.addEventListener('click', () => selectMode(b.dataset.mode)));
+
+    function selectTable(t) {
+      table = t; X = TABLES[t].X; Y = TABLES[t].Y;
+      localStorage.setItem(TABLE_KEY, t);
+      document.querySelectorAll('.table').forEach(b => b.classList.toggle('sel', b.dataset.table === t));
+      pos = start(); shown = null; paths = null;
+      resize();
+      selectMode(mode);
+    }
+    document.querySelectorAll('.table').forEach(b => b.addEventListener('click', () => selectTable(b.dataset.table)));
+
+    // Challenge-Stand: id des Server-Eintrags; null = ohne Wertung (Training, schon gespielt, offline)
+    let challengeId = null, playerName = '', modalPhase = 'start';
+    let pickedPlayer = null, pickerPage = 0;
+    const PICKER_PAGE = 36;   // wie SEITENGROESSE in locations/_player_pager.html.erb
+
+    async function requestStart() {
+      if (!MODES[mode].ranked) { challengeId = null; return startGame(); }
+      if (!board) await loadBoard();   // Liste kam beim Laden der Seite (noch) nicht an
+      openNameModal('start');
+    }
+
+    function challengeLabel() {
+      return `${MODES[mode].name} · ${TABLES[table].name === 'Match' ? 'Match-Billard' : 'kleiner Tisch'}`;
+    }
+
+    function openNameModal(phase) {
+      modalPhase = phase;
+      const ch = challengeLabel();
+      const content = document.querySelector('#nameModal .modal-content');
+      document.getElementById('nameMsg').textContent = '';
+      document.getElementById('nameCancel').style.display = '';
+      document.getElementById('playerGrid').innerHTML = '';
+      document.getElementById('playerPager').innerHTML = '';
+      if (phase === 'start') {
+        content.classList.add('wide');
+        pickedPlayer = null; pickerPage = 0;
+        document.getElementById('nameTitle').textContent = '🎄 Wer spielt?';
+        document.getElementById('finalText').textContent = `Challenge ${ch} – jeder hat einen Versuch. Namen antippen:`;
+        document.getElementById('nameOk').textContent = 'Anstoß! 🎱';
+        document.getElementById('nameOk').disabled = true;
+        const players = (board && board.players) || [];
+        if (players.length === 0) noRating(board ? 'Keine Spielerliste für dieses Scoreboard' : 'Server nicht erreichbar');
+        else drawPicker();
+      } else {
+        content.classList.remove('wide');
+        document.getElementById('nameTitle').textContent = '🎉 Ho ho ho!';
+        document.getElementById('finalText').innerHTML =
+          `${playerName ? playerName + ' – ' : ''}${ch}: <strong>${score}</strong> Punkt${score === 1 ? '' : 'e'} in ${inning} Aufnahmen · HS <strong>${hs}</strong> · GD ${(score / inning).toFixed(3).replace('.', ',')}` +
+          (challengeId ? '' : '<br>(ohne Wertung)');
+        document.getElementById('nameOk').textContent = 'Zur Bestenliste';
+        document.getElementById('nameOk').disabled = false;
+        document.getElementById('nameCancel').style.display = 'none';
+      }
+      document.getElementById('nameModal').classList.add('show');
+    }
+
+    // Namensknöpfe seitenweise (Bildlaufleisten sind am Scoreboard nicht bedienbar)
+    function drawPicker() {
+      const players = board.players, grid = document.getElementById('playerGrid');
+      const pages = Math.ceil(players.length / PICKER_PAGE);
+      grid.innerHTML = '';
+      let group = null;
+      players.slice(pickerPage * PICKER_PAGE, (pickerPage + 1) * PICKER_PAGE).forEach(p => {
+        if (p.group !== group) {
+          group = p.group;
+          const h = document.createElement('div'); h.className = 'player-group'; h.textContent = group;
+          grid.appendChild(h);
+        }
+        const b = document.createElement('button');
+        b.className = 'player-choice' + (pickedPlayer && pickedPlayer.id === p.id ? ' sel' : '');
+        b.textContent = p.name;
+        b.addEventListener('click', () => pickPlayer(p));
+        grid.appendChild(b);
+      });
+      const pager = document.getElementById('playerPager');
+      pager.innerHTML = '';
+      if (pages > 1) {
+        const nav = (label, step) => {
+          const b = document.createElement('button'); b.className = 'btn secondary'; b.textContent = label;
+          b.style.opacity = (pickerPage + step < 0 || pickerPage + step >= pages) ? 0.3 : 1;
+          b.addEventListener('click', () => { pickerPage = Math.min(Math.max(pickerPage + step, 0), pages - 1); drawPicker(); });
+          return b;
+        };
+        const info = document.createElement('span'); info.textContent = `${pickerPage + 1} / ${pages}`;
+        pager.append(nav('‹', -1), info, nav('›', 1));
+      }
+    }
+
+    function pickPlayer(p) {
+      if (modalPhase !== 'start') return;
+      pickedPlayer = p;
+      document.getElementById('nameMsg').textContent = '';
+      document.getElementById('nameOk').textContent = `Anstoß für ${p.name}! 🎱`;
+      document.getElementById('nameOk').disabled = false;
+      drawPicker();
+    }
+
+    // Wertung nicht möglich → nur noch ohne Wertung spielen
+    function noRating(reason) {
+      modalPhase = 'unrated';
+      document.getElementById('nameMsg').textContent = `${reason} – nur ohne Wertung möglich.`;
+      document.getElementById('nameOk').textContent = 'Ohne Wertung spielen';
+      document.getElementById('nameOk').disabled = false;
+    }
+
+    function hideNameModal() {
+      document.getElementById('nameModal').classList.remove('show');
+    }
+    function closeNameModal() {
+      hideNameModal();
+      if (modalPhase === 'end') showOverlay();
+    }
+
+    async function nameOk() {
+      if (modalPhase === 'end') return closeNameModal();
+      if (modalPhase === 'unrated') { challengeId = null; hideNameModal(); return startGame(); }
+      if (!pickedPlayer) return;
+      playerName = pickedPlayer.name;
+      try {
+        const r = await fetch(API, { method: 'POST', headers: { 'Content-Type': 'application/json', 'Accept': 'application/json' },
+          body: JSON.stringify({ player_id: pickedPlayer.id, discipline: mode, table_size: table }) });
+        if (r.status === 201) { challengeId = (await r.json()).id; hideNameModal(); return startGame(); }
+        noRating(r.status === 409 ? `${playerName} hat diese Challenge schon gespielt` : 'Anmeldung fehlgeschlagen');
+      } catch (e) {
+        noRating('Server nicht erreichbar');
+      }
+    }
+
+    // Stand auf dem Server fortschreiben: nach jedem Punkt, jeder Serie und am Ende
+    function saveProgress(finished) {
+      if (!challengeId) return;
+      fetch(`${API}/${challengeId}`, { method: 'PATCH', headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({ score, hs, innings: inning, finished }) }).catch(() => {});
+    }
+
+    function startGame() {
+      document.getElementById('overlay').classList.add('hidden');
+      document.getElementById('modeTitle').textContent = MODES[mode].ranked
+        ? `${MODES[mode].name} · ${TABLES[table].name}${challengeId ? '' : ' (ohne Wertung)'}`
+        : MODES[mode].name;
+      score = 0; inning = 1; series = 0; hs = 0; retries = 0;
+      particles = []; floaters = []; paths = null; prev = null; shown = null;
+      pos = start();
+      setTip(0, 0);
+      aimAtNearest();
+      state = 'idle';
+      document.getElementById('shotInfo').textContent = 'Anstoß: Weiß spielt zuerst Rot an (oder Gelb – Hauptsache der Punkt kommt).';
+      updateHud(); updateButtons();
+      ensureAudio();
+    }
+
+    function updateHud() {
+      const ranked = MODES[mode].ranked;
+      document.getElementById('score').textContent = score;
+      document.getElementById('inning').textContent = ranked ? `${inning}/${INNINGS}` : inning;
+      const s = document.getElementById('series');
+      s.textContent = series; s.classList.toggle('hot', series >= 3);
+      document.getElementById('hs').textContent = hs;
+      document.getElementById('gd').textContent = (score / inning).toFixed(3).replace('.', ',');
+    }
+
+    function gameOver() {
+      openNameModal('end');
+    }
+
+    function showOverlay() {
+      document.getElementById('overlayTitle').textContent = '🎄 Nochmal?';
+      document.getElementById('overlayText').textContent =
+        `Letzte Partie: ${score} Punkt${score === 1 ? "" : "e"}, Höchstserie ${hs}. Der Tisch ist frei!`;
+      document.getElementById('startBtn').textContent = 'Neue Partie 🎱';
+      selectMode(mode);
+      loadBoard();
+      document.getElementById('overlay').classList.remove('hidden');
+    }
+
+    // ---------- Bestenlisten und Gesamtwertung (vereinsweit vom Server) ----------
+    let board = null;
+    async function loadBoard() {
+      try {
+        const r = await fetch(`${API}?location=${encodeURIComponent(LOCATION)}`, { headers: { 'Accept': 'application/json' } });
+        board = r.ok ? await r.json() : null;
+      } catch (e) { board = null; }
+      showHighscores();
+    }
+    function fillList(ol, rows, text, empty) {
+      ol.innerHTML = '';
+      if (!rows || rows.length === 0) {
+        const li = document.createElement('li'); li.className = 'empty';
+        li.textContent = empty; ol.appendChild(li); return;
+      }
+      for (const e of rows.slice(0, 10)) {
+        const li = document.createElement('li');
+        li.textContent = text(e); ol.appendChild(li);
+      }
+    }
+    function showHighscores() {
+      const ol = document.getElementById('highscoresList');
+      if (!MODES[mode].ranked) {
+        fillList(ol, null, null, 'Training: ohne Aufnahmegrenze, mit „↺ Nochmal aufstellen“ – keine Bestenliste.');
+      } else if (!board) {
+        fillList(ol, null, null, 'Bestenliste nicht erreichbar.');
+      } else {
+        fillList(ol, board.lists[`${mode}_${table}`],
+          e => `${e.name}: ${e.score} Pkt · HS ${e.hs}${e.finished ? '' : ' ⏳'}`, 'Noch leer – sei der Erste!');
+      }
+      fillList(document.getElementById('totalList'), board && board.total,
+        e => `${e.name}: ${e.points} Pkt (${e.played}/6)`, board ? 'Noch niemand gespielt.' : 'Gesamtwertung nicht erreichbar.');
+    }
+
+    // ---------- Ton (WebAudio, ohne Dateien) ----------
+    let audio = null;
+    function ensureAudio() {
+      if (!audio && soundOn) {
+        try { audio = new (window.AudioContext || window.webkitAudioContext)(); } catch (e) { audio = null; }
+      }
+      if (audio && audio.state === 'suspended') audio.resume();
+    }
+    function tone(freq, dur, type, vol, delay = 0) {
+      if (!audio || !soundOn) return;
+      const t0 = audio.currentTime + delay;
+      const o = audio.createOscillator(), g = audio.createGain();
+      o.type = type; o.frequency.setValueAtTime(freq, t0);
+      g.gain.setValueAtTime(vol, t0); g.gain.exponentialRampToValueAtTime(0.0001, t0 + dur);
+      o.connect(g).connect(audio.destination); o.start(t0); o.stop(t0 + dur);
+    }
+    let lastClick = 0;
+    function sfx(kind, strength = 0.5) {
+      if (!audio || !soundOn) return;
+      const now = audio.currentTime;
+      switch (kind) {
+        case 'cue': tone(180, 0.08, 'triangle', 0.2 + Math.min(strength, 1) * 0.3); break;
+        case 'ball':
+          if (now - lastClick < 0.03) return;
+          lastClick = now;
+          tone(1400, 0.04, 'square', Math.min(0.25, 0.04 + strength * 0.4));
+          break;
+        case 'cushion': tone(110, 0.08, 'sine', Math.min(0.25, 0.05 + strength * 0.3)); break;
+        case 'carom': [523, 659, 784].forEach((f, i) => tone(f, 0.18, 'triangle', 0.18, i * 0.08)); break;
+        case 'big': [523, 659, 784, 1047, 1319].forEach((f, i) => tone(f, 0.22, 'triangle', 0.2, i * 0.07)); break;
+      }
+    }
+    function toggleSound() {
+      soundOn = !soundOn;
+      document.getElementById('soundBtn').textContent = soundOn ? '🔊' : '🔇';
+      if (soundOn) ensureAudio();
+    }
+
+    // ---------- Navigation / Schnee ----------
+    function goBack() {
+      if (window.history.length > 1) window.history.back();
+      else window.location.href = '/';
+    }
+    function createSnow() {
+      const snow = document.getElementById('snow');
+      for (let i = 0; i < 30; i++) {
+        const f = document.createElement('div');
+        f.className = 'flake'; f.textContent = '❄';
+        f.style.left = Math.random() * 100 + 'vw';
+        f.style.fontSize = (0.6 + Math.random() * 1.1) + 'rem';
+        f.style.animationDuration = (9 + Math.random() * 12) + 's';
+        f.style.animationDelay = (-Math.random() * 20) + 's';
+        snow.appendChild(f);
+      }
+    }
+
+    // ---------- Start ----------
+    createSnow();
+    selectTable(table);
+    selectMode('dreiband');
+    loadBoard();
+    setTip(0, 0);
+    updatePower();
+    aimAtNearest();
+    resize();
+    window.addEventListener('resize', resize);
+    updateHud(); updateButtons();
+    requestAnimationFrame(loop);
+  </script>
+</body>
+</html>
