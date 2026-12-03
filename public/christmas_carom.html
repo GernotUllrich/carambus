@@ -91,8 +91,8 @@
     .panel p, .panel li { font-size: clamp(0.85rem, 1.35vw, 1.45rem); line-height: 1.45; }
     .panel ul { list-style: none; margin: 1vh 0 2vh; }
     .modes { display: grid; grid-template-columns: 1fr 1fr; gap: 1vw; margin-bottom: 2vh; }
-    .mode { background: rgba(255, 255, 255, 0.12); border: 3px solid transparent; }
-    .mode.sel { border-color: #ffd700; background: rgba(255, 215, 0, 0.18); }
+    .mode, .table { background: rgba(255, 255, 255, 0.12); border: 3px solid transparent; }
+    .mode.sel, .table.sel { border-color: #ffd700; background: rgba(255, 215, 0, 0.18); }
     .actions { display: flex; gap: 1.5vw; flex-wrap: wrap; }
     .big { font-size: clamp(1.2rem, 2.2vw, 2.4rem); padding: 1.5vh 3vw; }
     .scores ol { padding-left: 1.6em; }
@@ -212,12 +212,16 @@
     <div class="panel">
       <div>
         <h1 id="overlayTitle">🎄 Weihnachts-Dreiband</h1>
-        <p id="overlayText">Echte Karambol-Physik vom Simulator: Effet, Squirt, Throw und eine Bande, die bei hohem Tempo flacher kommt. Match-Billard 2,84 × 1,42.</p>
+        <p id="overlayText">Echte Karambol-Physik vom Simulator: Effet, Squirt, Throw und eine Bande, die bei hohem Tempo flacher kommt.</p>
         <ul>
           <li>⚪ Du spielst <strong>Weiß</strong>, 10 Aufnahmen. Wer punktet, bleibt dran.</li>
           <li>🎯 Treffpunkt auf dem Ball rechts antippen: Effet und Höhe (Rand = Kicksgrenze).</li>
           <li>↻ Richtung auf dem Tisch, fein mit den Pfeilen. Die Ziellinie zeigt die Queue-Richtung, ohne Squirt!</li>
         </ul>
+        <div class="modes" id="tables">
+          <button class="btn table" data-table="match">Match-Billard 2,84 × 1,42</button>
+          <button class="btn table" data-table="klein">Kleiner Tisch 2,10 × 1,05</button>
+        </div>
         <div class="modes" id="modes">
           <button class="btn mode" data-mode="dreiband">Dreiband</button>
           <button class="btn mode" data-mode="einband">Einband</button>
@@ -255,7 +259,15 @@
   <script>
     const CP = window.CaromPhysics;
     const P = CP.PARAMS;
-    const X = 2.84, Y = 1.42, R = P.R;            // Spielfläche (m), y nach oben
+    // Spielfläche (m), Bandennase bis Bandennase, y nach oben
+    const TABLES = {
+      match: { X: 2.84, Y: 1.42, name: 'Match' },
+      klein: { X: 2.10, Y: 1.05, name: 'Klein' }
+    };
+    const TABLE_KEY = 'christmasDreibandTable';
+    let table = TABLES[localStorage.getItem(TABLE_KEY)] ? localStorage.getItem(TABLE_KEY) : 'match';
+    let X = TABLES[table].X, Y = TABLES[table].Y;
+    const R = P.R;
     const RAIL = 0.15;                           // gezeichnete Bande samt Holz
     const INNINGS = 10;
     const HS_KEY = 'christmasDreibandHighscores_';
@@ -265,8 +277,9 @@
       frei:     { name: 'Freie Partie', need: 0, ranked: true },
       training: { name: 'Dreiband (Training)', need: 3, ranked: false }
     };
-    // Anfangsstellung Dreiband: Rot auf dem Fußpunkt, Gelb auf dem Kopfpunkt, Weiß 18,2 cm daneben
-    const START = [[0.71, 0.71 - 0.182], [0.71, 0.71], [2.13, 0.71]];
+    // Anfangsstellung Dreiband: Rot auf dem Fußpunkt, Gelb auf dem Kopfpunkt, Weiß daneben
+    // (18,2 cm auf dem Match-Billard, auf dem kleinen Tisch maßstäblich verkleinert)
+    const start = () => [[X / 4, Y / 2 - 0.182 * Y / 1.42], [X / 4, Y / 2], [3 * X / 4, Y / 2]];
     const STYLE = [
       { name: 'Weiß', color: '#eeeee6', glow: '#ffffff', dot: '#c53030', line: 'rgba(255,255,255,0.85)' },
       { name: 'Gelb', color: '#e8b81e', glow: '#fff1a0', dot: '#8a5a00', line: 'rgba(255,215,0,0.8)' },
@@ -280,7 +293,7 @@
     let scale = 1, dpr = 1, tableLayer = null;
 
     let mode = 'dreiband';
-    let pos = START.map(p => p.slice());          // Ruhelage
+    let pos = start();          // Ruhelage
     let shown = null;                              // Lage beim Abspielen
     let prev = null;                               // Training: Lage und Einstellungen vor dem Stoß
     let aimPhi = 0;                                // Grad, gegen den Uhrzeigersinn ab +x
@@ -340,7 +353,7 @@
       for (let i = 1; i < 4; i++) { dia(c, sx(-dd), sy(i * Y / 4)); dia(c, sx(X + dd), sy(i * Y / 4)); }
       // Punkte: Kopf-, Mittel-, Fußpunkt
       c.fillStyle = 'rgba(255,255,255,0.35)';
-      [[0.71, 0.71], [1.42, 0.71], [2.13, 0.71]].forEach(([x, y]) => { c.beginPath(); c.arc(sx(x), sy(y), 2, 0, 7); c.fill(); });
+      [[X / 4, Y / 2], [X / 2, Y / 2], [3 * X / 4, Y / 2]].forEach(([x, y]) => { c.beginPath(); c.arc(sx(x), sy(y), 2, 0, 7); c.fill(); });
     }
     function dia(c, x, y) {
       const s = 0.012 * scale;
@@ -522,8 +535,8 @@
 
       // Bälle frozen? → neu aufstellen (vereinfacht: Anfangsstellung)
       if (frozen()) {
-        pos = START.map(p => p.slice());
-        floater(1.42, 0.9, 'Bälle frozen – neu aufgestellt', '#ffffff', 30);
+        pos = start();
+        floater(X / 2, Y * 0.63, 'Bälle frozen – neu aufgestellt', '#ffffff', 30);
       }
       shown = null;
 
@@ -773,17 +786,27 @@
     function selectMode(m) {
       mode = m;
       document.querySelectorAll('.mode').forEach(b => b.classList.toggle('sel', b.dataset.mode === m));
-      document.getElementById('scoresMode').textContent = '– ' + MODES[m].name;
+      document.getElementById('scoresMode').textContent = '– ' + MODES[m].name + ' · ' + TABLES[table].name;
       showHighscores();
     }
     document.querySelectorAll('.mode').forEach(b => b.addEventListener('click', () => selectMode(b.dataset.mode)));
+
+    function selectTable(t) {
+      table = t; X = TABLES[t].X; Y = TABLES[t].Y;
+      localStorage.setItem(TABLE_KEY, t);
+      document.querySelectorAll('.table').forEach(b => b.classList.toggle('sel', b.dataset.table === t));
+      pos = start(); shown = null; paths = null;
+      resize();
+      selectMode(mode);
+    }
+    document.querySelectorAll('.table').forEach(b => b.addEventListener('click', () => selectTable(b.dataset.table)));
 
     function startGame() {
       document.getElementById('overlay').classList.add('hidden');
       document.getElementById('modeTitle').textContent = MODES[mode].name.replace(' (Training)', '');
       score = 0; inning = 1; series = 0; hs = 0;
       particles = []; floaters = []; paths = null; prev = null; shown = null;
-      pos = START.map(p => p.slice());
+      pos = start();
       setTip(0, 0);
       aimAtNearest();
       state = 'idle';
@@ -832,15 +855,16 @@
     function showOverlay() {
       document.getElementById('overlayTitle').textContent = '🎄 Nochmal?';
       document.getElementById('overlayText').textContent =
-        `Letzte Partie: ${score} Punkte, Höchstserie ${hs}. Der Tisch ist frei!`;
+        `Letzte Partie: ${score} Punkt${score === 1 ? "" : "e"}, Höchstserie ${hs}. Der Tisch ist frei!`;
       document.getElementById('startBtn').textContent = 'Neue Partie 🎱';
       selectMode(mode);
       document.getElementById('overlay').classList.remove('hidden');
     }
 
     // ---------- Bestenliste (pro Scoreboard und Disziplin im localStorage) ----------
+    const hsKey = m => HS_KEY + m + (table === 'match' ? '' : '_' + table);
     function loadHighscores(m = mode) {
-      try { return JSON.parse(localStorage.getItem(HS_KEY + m) || '[]'); } catch (e) { return []; }
+      try { return JSON.parse(localStorage.getItem(hsKey(m)) || '[]'); } catch (e) { return []; }
     }
     function saveHighscore(name) {
       if (!MODES[mode].ranked) return;
@@ -848,7 +872,7 @@
       list.push({ name, score, hs, innings: inning, date: new Date().toLocaleDateString('de-DE') });
       list.sort((a, b) => b.score - a.score || b.hs - a.hs);
       list.length = Math.min(list.length, 10);
-      localStorage.setItem(HS_KEY + mode, JSON.stringify(list));
+      localStorage.setItem(hsKey(mode), JSON.stringify(list));
     }
     function showHighscores() {
       const ol = document.getElementById('highscoresList');
@@ -929,6 +953,7 @@
 
     // ---------- Start ----------
     createSnow();
+    selectTable(table);
     selectMode('dreiband');
     setTip(0, 0);
     updatePower();
