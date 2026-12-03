@@ -125,6 +125,9 @@
     }
     .modal-content h2 { font-size: 2rem; color: #ffd700; margin-bottom: 1vh; }
     .modal-content p { font-size: 1.3rem; margin-bottom: 1vh; }
+    .rules { max-height: 84vh; overflow-y: auto; }
+    .rules ul { list-style: none; text-align: left; margin: 1vh 0 2vh; }
+    .rules li { font-size: clamp(0.95rem, 1.5vw, 1.45rem); line-height: 1.45; margin-bottom: 1.2vh; }
     .modal-buttons { display: flex; gap: 2vw; justify-content: center; }
 
     /* Spielerauswahl: Knöpfe statt Tastatur, blättern statt scrollen (wie _player_pager) */
@@ -199,14 +202,6 @@
       <div>
         <h1 id="overlayTitle">🎄 Weihnachts-Challenge</h1>
         <p id="overlayText">Echte Karambol-Physik vom Simulator: Effet, Squirt, Throw und eine Bande, die bei hohem Tempo flacher kommt.</p>
-        <ul>
-          <li>🏆 6 Challenges: drei Disziplinen auf zwei Tischgrößen – jede darfst du <strong>einmal</strong> spielen. In der Gesamtwertung zählt das Match-Billard doppelt.</li>
-          <li>⚪ Du spielst <strong>Weiß</strong>, 10 Aufnahmen. Wer punktet, bleibt dran: der 1. Punkt der Serie zählt 1, der 2. zählt 2 … der 5. zählt 5 – dann Feuerwerk und neuer Anstoß.</li>
-          <li>✘ Fehlstoß: Stoß bis zu 2-mal wiederholen, danach neuer Anstoß und nächste Aufnahme.</li>
-          <li>🎯 Treffpunkt auf dem Ball rechts antippen: Effet und Höhe (Rand = Kicksgrenze).</li>
-          <li>↻ Richtung auf dem Tisch, fein mit den Pfeilen. Die Ziellinie zeigt die Queue-Richtung, ohne Squirt!</li>
-          <li>✋ Training – in jeder Disziplin, so oft du willst, ohne Wertung: Bälle antippen und ziehen = frei aufstellen, „↺ Nochmal aufstellen“ wiederholt den letzten Stoß.</li>
-        </ul>
         <div class="modes" id="tables">
           <button class="btn table" data-table="match">Match-Billard 2,84 × 1,42</button>
           <button class="btn table" data-table="klein">Kleiner Tisch 2,10 × 1,05</button>
@@ -219,6 +214,7 @@
         </div>
         <div class="actions">
           <button class="btn green big" onclick="requestStart()" id="startBtn">Anstoß! 🎱</button>
+          <button class="btn secondary big" onclick="showRules(true)">📖 Spielregeln</button>
           <button class="btn secondary big" onclick="goBack()">Zurück</button>
         </div>
       </div>
@@ -227,6 +223,24 @@
         <ol id="highscoresList"></ol>
         <h2 class="total-head">🎄 Gesamtwertung <span class="note">(Match-Billard ×2)</span></h2>
         <ol id="totalList"></ol>
+      </div>
+    </div>
+  </div>
+
+  <!-- Spielregeln -->
+  <div class="modal" id="rulesModal" onclick="if (event.target === this) showRules(false)">
+    <div class="modal-content wide rules">
+      <h2>📖 Spielregeln</h2>
+    <ul>
+      <li>🏆 6 Challenges: drei Disziplinen auf zwei Tischgrößen – jede darfst du <strong>einmal</strong> spielen. In der Gesamtwertung zählt das Match-Billard doppelt.</li>
+      <li>⚪ Du spielst <strong>Weiß</strong>, 10 Aufnahmen. Wer punktet, bleibt dran: der 1. Punkt der Serie zählt 1, der 2. zählt 2 … der 5. zählt 5 – dann Feuerwerk und neuer Anstoß.</li>
+      <li>✘ Fehlstoß: Stoß bis zu 2-mal wiederholen, danach neuer Anstoß und nächste Aufnahme.</li>
+      <li>🎯 Treffpunkt auf dem Ball rechts antippen: Effet und Höhe (Rand = Kicksgrenze).</li>
+      <li>↻ Richtung auf dem Tisch, fein mit den Pfeilen. Die Ziellinie zeigt die Queue-Richtung, ohne Squirt!</li>
+      <li>✋ Training – in jeder Disziplin, so oft du willst, ohne Wertung: Bälle antippen und ziehen = frei aufstellen, „↺ Nochmal aufstellen“ wiederholt den letzten Stoß.</li>
+    </ul>
+      <div class="modal-buttons">
+        <button class="btn green big" onclick="showRules(false)">Verstanden 👍</button>
       </div>
     </div>
   </div>
@@ -947,6 +961,10 @@
     function hideNameModal() {
       document.getElementById('nameModal').classList.remove('show');
     }
+    function showRules(open) {
+      document.getElementById('rulesModal').classList.toggle('show', open);
+    }
+
     function closeNameModal() {
       hideNameModal();
       if (modalPhase === 'end') showOverlay();
@@ -1078,6 +1096,7 @@
     }
     pageArrows(document.querySelector('.panel'), 60);
     pageArrows(document.querySelector('.controls'), 20);
+    pageArrows(document.querySelector('.rules'), 110);
     pagers.forEach(p => p.el.addEventListener('scroll', placeArrows));
     window.addEventListener('resize', placeArrows);
     setInterval(placeArrows, 400);   // Menü auf/zu, nachgeladene Listen
