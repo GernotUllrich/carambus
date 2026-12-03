@@ -97,7 +97,9 @@
     .modes { display: grid; grid-template-columns: 1fr 1fr; gap: 1vw; margin-bottom: 2vh; }
     .mode, .table, .train { background: rgba(255, 255, 255, 0.12); border: 3px solid transparent; }
     .mode.sel, .table.sel, .train.sel { border-color: #ffd700; background: rgba(255, 215, 0, 0.18); }
-    .actions { display: flex; gap: 1.5vw; flex-wrap: wrap; }
+    /* Anstoß · Spielregeln · Zurück in einer Zeile: Breite teilen statt umbrechen */
+    .actions { display: flex; gap: 1vw; }
+    .actions .big { flex: 1 1 auto; padding: 1.5vh 1vw; white-space: nowrap; font-size: clamp(1rem, 1.9vw, 2.2rem); }
     .big { font-size: clamp(1.2rem, 2.2vw, 2.4rem); padding: 1.5vh 3vw; }
     .scores ol { padding-left: 1.6em; }
     .scores li { margin-bottom: 0.4vh; }
