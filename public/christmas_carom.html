@@ -452,7 +452,10 @@
         const p = toTable(e);
         const d = pos.map(b => Math.hypot(p.x - b[0], p.y - b[1]));
         const i = d.indexOf(Math.min(...d));
-        if (d[i] < 2.5 * R) { ballDrag = i; return; }
+        // Der Geisterball liegt im Fangradius des angespielten Balls: wer ihn antippt, will zielen
+        const g = aimContact();
+        const nearGhost = g.hitBall > 0 && Math.hypot(p.x - g.gx, p.y - g.gy) < d[i];
+        if (d[i] < 2.5 * R && !nearGhost) { ballDrag = i; return; }
       }
       aimDrag = true; aimAt(e);
     });
@@ -743,9 +746,9 @@
       ctx.globalAlpha = 1;
     }
 
-    function drawAim() {
+    // erster Kontakt entlang der Ziellinie: Ball (Geisterball, hitBall > 0) oder Bande (hitBall -1)
+    function aimContact() {
       const c = pos[0], a = aimPhi * Math.PI / 180, d = [Math.cos(a), Math.sin(a)];
-      // erster Kontakt: Ball (Geisterball) oder Bande
       let best = Infinity, hitBall = -1;
       for (let i = 1; i < 3; i++) {
         const f = [c[0] - pos[i][0], c[1] - pos[i][1]];
@@ -761,7 +764,11 @@
         const s = (lim - c[ax]) / d[ax];
         if (s > 0 && s < best) { best = s; hitBall = -1; }
       }
-      const gx = c[0] + d[0] * best, gy = c[1] + d[1] * best;
+      return { c, d, hitBall, gx: c[0] + d[0] * best, gy: c[1] + d[1] * best };
+    }
+
+    function drawAim() {
+      const { c, d, hitBall, gx, gy } = aimContact();
       ctx.setLineDash([8, 8]); ctx.strokeStyle = 'rgba(255,255,255,0.7)'; ctx.lineWidth = 2;
       ctx.beginPath(); ctx.moveTo(sx(c[0]), sy(c[1])); ctx.lineTo(sx(gx), sy(gy)); ctx.stroke();
       ctx.setLineDash([]);
