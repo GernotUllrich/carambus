@@ -328,14 +328,7 @@ class Tournament::PublicCcScraper < ApplicationService
       # nicht in Meldeliste) ist ein aktiver Teilnehmer — wird nur protokolliert.
       in_participants = participant_player_ids.include?(player.id)
       in_registration = registration_player_ids.include?(player.id)
-      # no_show nur ableiten, wenn es überhaupt eine Teilnehmerliste gibt. Solange keine
-      # existiert (z.B. vor der Akkreditierung), bleiben gemeldete Spieler aktiv — sonst
-      # würden alle Turniere in der Anmeldephase 0 aktive Teilnehmer bekommen.
-      target_state = if participant_player_ids.empty?
-        "registered"
-      else
-        in_participants ? "registered" : "no_show"
-      end
+      target_state = seeding_target_state(in_participants, participant_player_ids.any?)
       if in_participants && !in_registration
         Rails.logger.info("==== scrape ==== #{fl_name}: Schnellanmeldung (in Teilnehmerliste, nicht in Meldeliste)")
       end
@@ -577,6 +570,24 @@ class Tournament::PublicCcScraper < ApplicationService
   end
 
   private
+
+  # no_show nur ableiten, wenn es überhaupt eine Teilnehmerliste gibt (sonst hätten Turniere in der
+  # Anmeldephase 0 aktive Teilnehmer) UND der Turniertag erreicht ist (Plan 56-07).
+  #
+  # CC-Ablauf (Betreiber 2026-12-04): Gemeldete können schon vorab Teilnehmer werden, Nachmeldungen
+  # kommen direkt in die Teilnehmerliste — endgültig ist sie erst am Turniertag. BVBW pflegt sie
+  # Monate vorher (cc 985: 4 Teilnehmer, 134 Gemeldete). Vorher bleibt jeder Gemeldete registered.
+  #
+  # Achtung Benennung: "no_show" heißt hier fachlich "nicht zugelassen" (nicht in der finalen
+  # Teilnehmerliste), nicht "nicht erschienen". Der Location Server liest es genau so
+  # (use_clubcloud_as_participants: leerer Haken; Zählungen where.not(state: "no_show")).
+  # Die richtige Semantik (Teilnehmer → seeded) ist als eigener Plan vorgemerkt.
+  def seeding_target_state(in_participants, participants_present)
+    return "registered" unless participants_present
+    return "registered" unless @tournament.date.present? && @tournament.date.in_time_zone.to_date <= Date.current
+
+    in_participants ? "registered" : "no_show"
+  end
 
   # Plan 29-01 Task 2 (Betreiber 2026-10-20: der Verein der DBU-Meldeliste bestimmt das Logo):
   # Den zur Meldelisten-Zeile aufgeloesten Verein am Seeding vermerken. player_list traegt ihn
