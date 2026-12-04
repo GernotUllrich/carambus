@@ -186,8 +186,7 @@ module TournamentWizardHelper
   # Verhindert Doppelzählung bei parallelen Seeding-Sets
   def participant_count(tournament)
     # Plan 32-03: effective_seedings (lokale bevorzugen, sonst ClubCloud) statt dupliziertem has_local-Idiom
-    tournament.effective_seedings
-      .where.not(state: "no_show")
+    tournament.effective_participants
       .count
   end
 

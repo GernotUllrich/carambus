@@ -199,7 +199,7 @@ module TournamentsHelper
     else
       # Berechne Gruppen neu (Plan 32-03: effective_seedings statt dupliziertem has_local-Idiom)
       TournamentMonitor.distribute_to_group(
-        tournament.effective_seedings.where.not(state: "no_show").order(:position).map(&:player),
+        tournament.effective_participants.order(:position).map(&:player),
         tournament.tournament_plan.ngroups,
         tournament.tournament_plan.group_sizes
       )

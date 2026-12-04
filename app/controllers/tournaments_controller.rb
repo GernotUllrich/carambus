@@ -333,8 +333,7 @@ class TournamentsController < ApplicationController
       @tournament.seedings.where(player_id: nil).destroy_all
 
       # Plan 32-03: effective_seedings (lokale bevorzugen, sonst ClubCloud) statt dupliziertem has_local-Idiom
-      @participant_count = @tournament.effective_seedings
-                                      .where.not(state: "no_show")
+      @participant_count = @tournament.effective_participants
                                       .count
 
       # Versuche TournamentPlan anhand extrahierter Info zu finden (z.B. "T21", aber NICHT T0/T00)
@@ -362,7 +361,7 @@ class TournamentsController < ApplicationController
       if @proposed_discipline_tournament_plan.present?
         # Berechne IMMER die NBV-Standard-Gruppenbildung (MIT Gruppengrößen aus executor_params!)
         @nbv_groups = TournamentMonitor.distribute_to_group(
-          @tournament.effective_seedings.where.not(state: "no_show").order(:position).map(&:player),
+          @tournament.effective_participants.order(:position).map(&:player),
           @proposed_discipline_tournament_plan.ngroups,
           @proposed_discipline_tournament_plan.group_sizes # NEU: Gruppengrößen aus executor_params
         )
@@ -772,8 +771,7 @@ class TournamentsController < ApplicationController
     @tournament.seedings.where(player_id: nil).destroy_all
 
     # Plan 32-03: effective_seedings (lokale bevorzugen, sonst ClubCloud) statt dupliziertem has_local-Idiom
-    @participant_count = @tournament.effective_seedings
-                                    .where.not(state: "no_show")
+    @participant_count = @tournament.effective_participants
                                     .count
 
     # Versuche TournamentPlan anhand extrahierter Info zu finden (z.B. "T21", aber NICHT T0/T00)
@@ -808,7 +806,7 @@ class TournamentsController < ApplicationController
     if @proposed_discipline_tournament_plan.present?
       # Berechne IMMER die NBV-Standard-Gruppenbildung
       @nbv_groups = TournamentMonitor.distribute_to_group(
-        @tournament.effective_seedings.where.not(state: "no_show").order(:position).map(&:player),
+        @tournament.effective_participants.order(:position).map(&:player),
         @proposed_discipline_tournament_plan.ngroups,
         @proposed_discipline_tournament_plan.group_sizes
       )
@@ -1104,9 +1102,13 @@ class TournamentsController < ApplicationController
         # zu kopieren waere die andere Uebertreibung: dann verschwindet er aus der Liste und laesst
         # sich nur ueber die Spielereingabe zurueckholen. Als `no_show` kopiert steht er mit leerem
         # Haken da und ist mit einem Klick wieder dabei — genau wie vor der Uebernahme.
+        # Plan 56-08: "gestrichen" = nicht aktiv nach Tournament#effective_participants. Mit
+        # CC-Teilnehmerliste (56-09) sind das auch die nur Gemeldeten; mit alten Daten genau no_show.
+        # Nach dem destroy_all oben ist die effektive Menge die CC-Menge.
+        active_ids = @tournament.effective_participants.pluck(:id)
         clubcloud_seedings.each do |cc_seeding|
           attrs = {player_id: cc_seeding.player_id, balls_goal: cc_seeding.balls_goal}
-          attrs[:state] = "no_show" if cc_seeding.state == "no_show"
+          attrs[:state] = "no_show" unless active_ids.include?(cc_seeding.id)
           @tournament.seedings.create!(attrs)
         end
       end
@@ -1301,8 +1303,7 @@ class TournamentsController < ApplicationController
   # Output: { "group1" => [player_id1, player_id5, ...], ... }
   def convert_position_groups_to_player_groups(position_groups, tournament)
     # Plan 32-03: effective_seedings (lokale bevorzugen, sonst ClubCloud) statt dupliziertem has_local-Idiom
-    seedings = tournament.effective_seedings
-                         .where.not(state: "no_show")
+    seedings = tournament.effective_participants
                          .order(:position)
                          .to_a
 

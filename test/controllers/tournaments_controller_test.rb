@@ -763,6 +763,29 @@ class TournamentsControllerTest < ActionDispatch::IntegrationTest
     assert_equal [taken.id], local.where.not(state: "no_show").map(&:player_id)
   end
 
+  # Plan 56-08: Mit CC-Teilnehmerliste (Scraper ab 56-09) ist ein nur Gemeldeter (registered neben
+  # seeded) nicht aktiv — er wird wie ein gestrichener mit leerem Haken uebernommen.
+  test "POST use_clubcloud_as_participants: nur Gemeldete neben CC-Teilnehmern kommen als no_show" do
+    Carambus.config.carambus_api_url = "http://local.test"
+    sign_in users(:admin)
+
+    tournament = Tournament.create!(
+      id: 23_561, title: "Uebernahme 56-08", shortname: "UEB5608",
+      season: @tournament.season, organizer: regions(:nbv), region_id: regions(:nbv).id,
+      date: Time.zone.local(2026, 10, 10, 10, 0)
+    )
+    seeded = Player.create!(lastname: "SEEDED", firstname: "Sam", fl_name: "S. Seeded", dbu_nr: "663333")
+    only_reg = Player.create!(lastname: "ONLYREG", firstname: "Olaf", fl_name: "O. Onlyreg", dbu_nr: "664444")
+    Seeding.create!(id: 23_571, tournament: tournament, player: seeded, position: 1, state: "seeded")
+    Seeding.create!(id: 23_572, tournament: tournament, player: only_reg, position: 2, state: "registered")
+
+    post use_clubcloud_as_participants_tournament_url(tournament)
+
+    local = tournament.reload.seedings.where("seedings.id >= ?", Seeding::MIN_ID)
+    assert_equal [seeded.id, only_reg.id].sort, local.map(&:player_id).sort, "beide bleiben sichtbar"
+    assert_equal [seeded.id], local.where.not(state: "no_show").map(&:player_id)
+  end
+
   test "POST update_seeding_position returns ok or bad_request when local server" do
     Carambus.config.carambus_api_url = "http://local.test"
     sign_in users(:admin) # Plan 32-07: manage_teilnehmerliste?-Gate — autorisierter User, Test prüft Action-Body

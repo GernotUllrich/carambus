@@ -65,7 +65,7 @@
               </tr>
             </thead>
             <tbody>
-              <% @tournament.effective_seedings.where.not(state: "no_show").order(:position).limit(20).each do |seeding| %>
+              <% @tournament.effective_participants.order(:position).limit(20).each do |seeding| %>
                 <tr class="border-b border-gray-200 dark:border-gray-700">
                   <td class="px-2 py-1"><%= seeding.position %></td>
                   <td class="px-2 py-1"><%= seeding.player.fullname %></td>
@@ -76,7 +76,7 @@
               <% end %>
             </tbody>
           </table>
-          <% total_count = @tournament.effective_seedings.where.not(state: "no_show").count %>
+          <% total_count = @tournament.effective_participants.count %>
           <% if total_count > 20 %>
             <p class="text-xs text-gray-500 dark:text-gray-400 mt-2">
               <%= t('tournaments.show.more_players', count: total_count - 20) %>

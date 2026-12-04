@@ -70,7 +70,7 @@
             <h4 class="text-red-900 font-semibold mb-2">⚠️ Fehler beim Initialisieren des Turniers</h4>
             <%
               # Plan 32-03: effective_seedings (lokale bevorzugen, sonst ClubCloud) statt dupliziertem has_local-Idiom
-              used_seedings_count = @tournament_monitor.tournament.effective_seedings.where.not(state: "no_show").count
+              used_seedings_count = @tournament_monitor.tournament.effective_participants.count
               total_seedings_count = @tournament_monitor.tournament.seedings.count
               plan = @tournament_monitor.tournament.tournament_plan
               plan_mismatch = plan && plan.players != used_seedings_count
@@ -121,7 +121,7 @@
   <% else %>
     <%# Plan 32-03: effective_seedings (lokale bevorzugen, sonst ClubCloud) statt dupliziertem has_local-Idiom %>
     <% @groups = TournamentMonitor.distribute_to_group(
-      @tournament_monitor.tournament.effective_seedings.where.not(state: "no_show").order(:position).map(&:player),
+      @tournament_monitor.tournament.effective_participants.order(:position).map(&:player),
       @tournament_monitor.tournament.tournament_plan.ngroups,
       @tournament_monitor.tournament.tournament_plan.group_sizes
     ) %>

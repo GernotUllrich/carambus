@@ -261,6 +261,21 @@ class RegionServer::PlayerRegistrationTest < ActiveSupport::TestCase
     assert_equal 3, effective.where.not(state: "no_show").count, "zwei uebernommene plus der neue"
   end
 
+  # Plan 56-08: Mit CC-Teilnehmerliste (Scraper ab 56-09: seeded = Teilnehmer, registered = nur
+  # gemeldet) sind die nur Gemeldeten nicht aktiv und reisen als no_show mit (cc-985-Muster).
+  test "Uebernahme mit CC-Teilnehmerliste: nur Gemeldete reisen als no_show mit" do
+    global_list_of_three
+    @global.seedings.find_by(player_id: @delta.id).update_column(:state, "seeded")
+
+    register("111111", tournament: @global)
+
+    effective = @global.reload.effective_seedings
+    assert_equal 4, effective.count, "alle bleiben sichtbar"
+    assert_equal 2, effective.where(state: "no_show").count, "die zwei nur Gemeldeten sind gestrichen"
+    assert_not_equal "no_show", effective.find_by(player_id: @delta.id).state, "der Teilnehmer bleibt aktiv"
+    assert_equal 2, @global.effective_participants.count, "der Teilnehmer plus der Neue"
+  end
+
   test "eine bereits lokale Liste wird nicht ein zweites Mal uebernommen" do
     local = @tournament
     local.seedings.create!(player_id: @beta.id, position: 1)

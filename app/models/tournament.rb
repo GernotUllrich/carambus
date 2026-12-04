@@ -673,6 +673,28 @@ class Tournament < ApplicationRecord
     end
   end
 
+  # Plan 56-08: Wer zählt als Teilnehmer — die eine Regel für alle Leser (statt
+  # effective_seedings.where.not(state: "no_show") an jeder Stelle).
+  #
+  # Die CC-Menge (globale Seedings, vom Authority-Scraper geschrieben) bekommt mit Plan 56-09 die
+  # CC-Bedeutung: registered = nur gemeldet, seeded = Teilnehmerliste, participated = Ergebnis/Spiele;
+  # no_show setzt der Scraper dann nicht mehr. Enthält die CC-Menge ein seeded/participated, sind
+  # genau diese aktiv. Sonst — alte Daten (Scraper-no_show = "nicht in Teilnehmerliste"),
+  # historische Turniere, noch keine Teilnehmerliste — gilt die bisherige Regel. Lokale und
+  # CC-lose Mengen behalten sie immer: dort setzt der Turnierleiter die States.
+  CC_PARTICIPANT_STATES = %w[seeded participated].freeze
+
+  def effective_participants
+    scope = effective_seedings.where.not(state: "no_show")
+    cc_participant_list? ? scope.where(state: CC_PARTICIPANT_STATES) : scope
+  end
+
+  def cc_participant_list?
+    return false if cc_less_seedings? || has_local_seedings?
+
+    seedings.where("seedings.id < ?", Seeding::MIN_ID).where(state: CC_PARTICIPANT_STATES).exists?
+  end
+
   # Konzern B (Plan 32-04, Modell X): transitioniert die effektiven (nicht-no_show) Seedings in einen
   # Teilnahme-Zustand (event: :seed | :participate). Reine Instrumentierung — effective_seedings liest
   # bis 32-05 noch MIN_ID-basiert, daher verhaltensneutral. Nur effektive Seedings (Location Server:

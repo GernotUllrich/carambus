@@ -133,13 +133,16 @@ module RegionServer
 
         # `player_id: nil` kommt vor (define_participants räumt solche Reste selbst auf) und würde
         # hier an der `belongs_to :player`-Pflicht scheitern — überspringen statt sprengen.
+        # Plan 56-08: inaktiv nach effective_participants (alte Daten: genau no_show; mit
+        # CC-Teilnehmerliste aus 56-09 auch die nur Gemeldeten) reist als no_show mit.
+        active_ids = tournament.effective_participants.pluck(:id)
         tournament.effective_seedings.where.not(player_id: nil).order(:position).each do |seeding|
           attrs = {
             player_id: seeding.player_id,
             balls_goal: seeding.balls_goal,
             position: seeding.position
           }
-          attrs[:state] = "no_show" if seeding.state == "no_show"
+          attrs[:state] = "no_show" unless active_ids.include?(seeding.id)
           tournament.seedings.create!(attrs)
         end
       end

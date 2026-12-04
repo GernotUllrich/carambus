@@ -547,7 +547,7 @@ class TournamentMonitor::TablePopulator
 
       # Intelligentes seeding_scope: Lokale Seedings bevorzugen, sonst ClubCloud (Plan 32-03: effective_seedings)
       has_local_seedings = @tournament_monitor.tournament.has_local_seedings?
-      seedings_query = @tournament_monitor.tournament.effective_seedings.where.not(state: "no_show").order(:position)
+      seedings_query = @tournament_monitor.tournament.effective_participants.order(:position)
 
       seedings_count = seedings_query.count
       Tournament.logger.info "[tmon-reset_tournament_monitor] Seedings: #{seedings_count} (has_local: #{has_local_seedings})"

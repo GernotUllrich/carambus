@@ -113,6 +113,8 @@
           <tbody>
           <%# Plan 32-03: effective_seedings (lokale bevorzugen, sonst ClubCloud) statt dupliziertem has_local-Idiom %>
           <%- active_seedings = @tournament.effective_seedings.to_a %>
+          <%# Plan 56-08: Haken/Ausgrauen nach derselben Regel wie alle Zählungen (effective_participants) %>
+          <%- participant_ids = @tournament.effective_participants.pluck(:id) %>
 
           <%# Sortiere und aktualisiere Positionen NUR wenn keine Einladung hochgeladen wurde %>
           <%# UND nur wenn Positionen noch nicht gesetzt sind (erstes Mal) %>
@@ -149,7 +151,7 @@
             <%- next_seeding = index < active_seedings.length - 1 ? active_seedings[index + 1] : nil %>
             <%- rank = player_rank[player.id] %>
             <%- player_region = @tournament.organizer.is_a?(Region) ? @tournament.organizer : player.player_rankings.where(discipline_id: @tournament.discipline_id, season_id: seasons.pluck(:id)).first&.region %>
-            <tr data-seeding-id="<%= seeding.id %>" class="<%= seeding.state == 'no_show' ? 'opacity-50' : '' %>">
+            <tr data-seeding-id="<%= seeding.id %>" class="<%= participant_ids.include?(seeding.id) ? '' : 'opacity-50' %>">
               <td class="text-center font-semibold"><%= seeding.position || (index + 1) %></td>
               <td class="text-center">
                 <%= number_field_tag "new_position-#{player.id}", nil,
@@ -199,13 +201,13 @@
                 <% end %>
               </td>
               <td class="text-center">
-                <%= check_box_tag "participate-#{player.id}", "1", seeding.present? && seeding.state != 'no_show',
+                <%= check_box_tag "participate-#{player.id}", "1", seeding.present? && participant_ids.include?(seeding.id),
                     data: { reflex: "change->TournamentReflex#change_seeding", id: @tournament.id } %>
               </td>
               <td class="text-right" id="balls-wrapper-<%= player.id %>">
                 <%= number_field_tag("balls-#{player.id}", seeding.balls_goal,
                     data: { reflex: "change->TournamentReflex#change_point_goal", id: @tournament.id },
-                    style: seeding.present? && seeding.state != 'no_show' ? "" : "display: none",
+                    style: seeding.present? && participant_ids.include?(seeding.id) ? "" : "display: none",
                     class: "form-control w-20 text-right") %>
               </td>
             </tr>
@@ -332,7 +334,7 @@
                         <% end %>
                       </div>
                       <% alternative_groups = TournamentMonitor.distribute_to_group(
-                           @tournament.effective_seedings.where.not(state: "no_show").order(:position).map(&:player),
+                           @tournament.effective_participants.order(:position).map(&:player),
                            alternative.ngroups,
                            alternative.group_sizes) %>
                       <%= render partial: "groups_compact", locals: { tournament_plan: alternative, groups: alternative_groups } %>
@@ -371,7 +373,7 @@
                         <% end %>
                       </div>
                       <% alternative_groups = TournamentMonitor.distribute_to_group(
-                           @tournament.effective_seedings.where.not(state: "no_show").order(:position).map(&:player),
+                           @tournament.effective_participants.order(:position).map(&:player),
                            alternative.ngroups,
                            alternative.group_sizes) %>
                       <%= render partial: "groups_compact", locals: { tournament_plan: alternative, groups: alternative_groups } %>
