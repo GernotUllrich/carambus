@@ -1,5 +1,7 @@
 # frozen_string_literal: true
 
+require "csv"
+
 namespace :players do
   desc "Phase 2: Merge clean player duplicates (1 master, N duplicates with ba_id > 999000000)"
   task merge_clean_duplicates: :environment do
@@ -708,5 +710,49 @@ namespace :players do
     puts ""
     puts "Tip: Run 'rake players:analyze_duplicates' to see updated duplicate count"
   end
-end
+  # Plan 56-11: Dubletten mit gleichem normalisiertem fl_name zusammenfuehren (nur sicher derselbe Mensch).
+  #   bundle exec rake players:merge_split_duplicates            # Trockenlauf mit Report
+  #   bundle exec rake players:merge_split_duplicates ARMED=1    # schreibt (Authority → Versionen → Sync)
+  desc "Spieler-Dubletten (gleicher fl_name, andere Namensaufteilung) zusammenfuehren (ARMED=1 schreibt)"
+  task merge_split_duplicates: :environment do
+    armed = %w[1 true].include?(ENV["ARMED"])
+    ts = Time.now.strftime("%Y%m%d_%H%M%S")
+    log = Logger.new(Rails.root.join("log", "player_merge_split_#{ts}.log"))
+    version_start = PaperTrail::Version.maximum(:id).to_i
+    started = Time.now
 
+    merger = Player::SplitDuplicateMerger.new(armed: armed, log: log).call
+
+    report = Rails.root.join("log", "player_merge_split_#{ts}.csv")
+    CSV.open(report, "w") do |csv|
+      csv << %w[name master_id copy_ids expected_versions skipped_id reason]
+      merger.merges.each { |m| csv << [m[:key], m[:master_id], m[:copy_ids].join(" "), m[:expected_versions], nil, nil] }
+      merger.skipped.each { |s| csv << [s[:key], nil, nil, nil, s[:player_id], s[:reason]] }
+    end
+
+    puts "#{armed ? "ARMED" : "DRY-RUN"}: #{merger.merges.size} Cluster, #{merger.mapping.size} Kopien → Master, " \
+      "#{merger.skipped.size} uebersprungen (eigener Spieler oder mehrdeutig, s. Report)"
+    puts "Erwartete Versionen (Verweise + destroy): ~#{merger.expected_versions}"
+    puts "Report: #{report}"
+    if armed && merger.mapping.any?
+      map_file = Rails.root.join("log", "player_merge_map_#{ts}.json")
+      File.write(map_file, JSON.pretty_generate(merger.mapping))
+      versions = PaperTrail::Version.where("id > ?", version_start)
+      puts "Mapping (fuer players:apply_merge_map auf den Regional-Servern): #{map_file}"
+      puts "Versionen erzeugt: #{versions.count} (ohne region_id: #{versions.where(region_id: nil).count}), " \
+        "Laufzeit #{(Time.now - started).round}s"
+    end
+  end
+
+  # Plan 56-11 (Regional-Server): lokale Records (id >= MIN_ID), die nach dem Sync auf geloeschte Kopien zeigen,
+  # auf den Master umhaengen. Der Sync loescht die Kopien per `delete` (ohne Callbacks) — lokale Verweise bleiben sonst haengen.
+  #   bundle exec rake players:apply_merge_map MAP=/pfad/player_merge_map_….json [ARMED=1]
+  desc "Lokale Verweise auf zusammengefuehrte Spieler umhaengen (MAP=datei, ARMED=1 schreibt)"
+  task apply_merge_map: :environment do
+    armed = %w[1 true].include?(ENV["ARMED"])
+    map = JSON.parse(File.read(ENV.fetch("MAP"))).to_h { |k, v| [k.to_i, v.to_i] }
+    result = Player::MergeMapApplier.new(map, armed: armed).call
+    result.each { |label, n| puts "#{label}: #{n}" }
+    puts armed ? "ARMED: geschrieben" : "DRY-RUN: nichts geschrieben (ARMED=1 zum Schreiben)"
+  end
+end

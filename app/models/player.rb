@@ -766,6 +766,8 @@ in region #{region.shortname}"
     end.map(&:dbu_nr).compact.first
     player_ok.update(cc_id: cc_id, dbu_nr: dbu_nr)
     Array(player_tmp_arr).each do |player_tmp|
+      next if player_tmp.id == player_ok.id
+
       Player.transaction do
         SeasonParticipation.where(player_id: player_tmp.id).each do |sp|
           if SeasonParticipation.where(player_id: player_ok.id, season_id: sp.season_id,
@@ -777,30 +779,57 @@ in region #{region.shortname}"
             sp.update(player_id: player_ok.id)
           end
         end
-        GameParticipation.where(player_id: player_tmp.id).all.each { |l| l.update(player_id: player_ok.id) }
+        # Plan 56-11: Unique-Index (game_id, player_id, role) — steht der Master schon im Spiel, faellt die Kopie weg
+        GameParticipation.where(player_id: player_tmp.id).all.each do |gp|
+          if GameParticipation.where(game_id: gp.game_id, player_id: player_ok.id, role: gp.role).exists?
+            gp.destroy
+          else
+            gp.update(player_id: player_ok.id)
+          end
+        end
         PlayerRanking.where(player_id: player_tmp.id).all.each { |l| l.update(player_id: player_ok.id) }
-        Seeding.where(player_id: player_tmp.id).all.each { |l| l.update(player_id: player_ok.id) }
+        Seeding.where(player_id: player_tmp.id).all.each { |seeding| merge_seeding_into(seeding, player_ok) }
         PartyGame.where(player_a_id: player_tmp.id).all.each { |l| l.update(player_a_id: player_ok.id) }
         PartyGame.where(player_b_id: player_tmp.id).all.each { |l| l.update(player_b_id: player_ok.id) }
-        if player_tmp.id != player_ok.id
-          player_tmp.unprotected = true
-          player_tmp.destroy
-        end
-        Team.where("data ilike '%#{player_ok.fl_name.gsub("'", "''")}%'").each do |team|
-          players = team.data["players"]
-          players.each do |players_hash|
-            if players_hash["fl"].present?
-              next unless players_hash["fl"] != player_ok.fl_name
-            end
-            next unless players_hash["ba_id"] != player_ok.ba_id || players_hash["player_id"] != player_ok.id
-
-            players_hash["player_id"] = player_ok.id
-            players_hash["ba_id"] = player_ok.ba_id
-            team.data_will_change!
-          end
-          team.save!
-        end
+        User.where(player_id: player_tmp.id).each { |user| user.update(player_id: player_ok.id) }
+        repoint_team_members(player_tmp, player_ok)
+        player_tmp.unprotected = true
+        player_tmp.destroy
       end
+    end
+  end
+
+  # Plan 56-11: Rangfolge, wenn Master und Kopie im selben Turnier gesetzt sind.
+  SEEDING_STATE_RANK = {"participated" => 3, "seeded" => 2, "registered" => 1}.freeze
+
+  def self.merge_seeding_into(seeding, player_ok)
+    other = if seeding.tournament_id.present?
+      Seeding.where(player_id: player_ok.id, tournament_id: seeding.tournament_id,
+        tournament_type: seeding.tournament_type).first
+    end
+    if other.nil?
+      seeding.update(player_id: player_ok.id)
+    elsif SEEDING_STATE_RANK[seeding.state].to_i > SEEDING_STATE_RANK[other.state].to_i
+      other.destroy
+      seeding.update(player_id: player_ok.id)
+    else
+      seeding.destroy
+    end
+  end
+
+  # Plan 56-11: Teams ueber die player_id finden, nicht ueber den Namen als Text. Der fruehere
+  # ilike-Zweig setzte bei Eintraegen ohne "fl"-Schluessel (alle 23 833 Teams) BEIDE Partner auf den Master.
+  def self.repoint_team_members(player_tmp, player_ok)
+    Team.where("data LIKE ?", "%\"player_id\":#{player_tmp.id}%").find_each do |team|
+      entries = Array(team.data["players"]).select { |h| h["player_id"] == player_tmp.id }
+      next if entries.empty?
+
+      entries.each do |h|
+        h["player_id"] = player_ok.id
+        h["ba_id"] = player_ok.ba_id
+      end
+      team.data_will_change!
+      team.save!
     end
   end
 
