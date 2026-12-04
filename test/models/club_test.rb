@@ -108,4 +108,44 @@ class ClubTest < ActiveSupport::TestCase
     assert_equal 2, client.member_calls
     assert_equal({left: 3, deferred: 0}, budget)
   end
+
+  # --- Plan 56-10, Pfad A: Namensaufteilung im Mitglieder-Scrape ---
+  # Liste „Nachname, Vorname" teilt „Tazwar, Toki Md" in firstname „Toki Md"; neu angelegt wurde am ERSTEN
+  # Leerzeichen („Toki" / „Md Tazwar"). Die Suche mit der Listen-Aufteilung fand ihn danach nicht mehr.
+
+  def scrape_members(club, members)
+    club.scrape_club(Season.current_season, 1, "https://cc.example/", client: FakeCcClient.new(members),
+      player_details: true, force: true)
+  end
+
+  test "Mitglieder-Scrape: mehrteiliger Name wird beim Folgelauf wiedergefunden" do
+    club = budget_club
+    scrape_members(club, [[8645, "Tazwar, Toki Md"]])
+    toki = Player.find_by!(fl_name: "Toki Md Tazwar", cc_id: 8645)
+    split = [toki.firstname, toki.lastname]
+
+    SeasonParticipation.where(player: toki).delete_all # neue Saison: keine Zugehörigkeit vorhanden
+    assert_no_difference -> { Player.where(fl_name: "Toki Md Tazwar").count } do
+      scrape_members(club, [[8645, "Tazwar, Toki Md"]])
+    end
+    assert_equal split, toki.reload.then { [_1.firstname, _1.lastname] }, "bestehende Aufteilung bleibt"
+  end
+
+  test "Mitglieder-Scrape: bestehender Spieler mit cc_id der Region wird verwendet, Aufteilung bleibt" do
+    club = budget_club
+    finja = Player.create!(firstname: "Finja", lastname: "Jolie Sievers", cc_id: 11_458, region: club.region)
+    assert_no_difference -> { Player.count } do
+      scrape_members(club, [[11_458, "Sievers, Finja Jolie"]])
+    end
+    assert_equal ["Finja", "Jolie Sievers"], [finja.reload.firstname, finja.lastname]
+    assert SeasonParticipation.exists?(player: finja, club: club, season: Season.current_season)
+  end
+
+  test "Mitglieder-Scrape: gleiche cc_id in einer anderen Region ist ein anderer Spieler" do
+    club = budget_club
+    Player.create!(firstname: "Toki", lastname: "Md Tazwar", cc_id: 10_298, dbu_nr: 1, region: regions(:bbv))
+    assert_difference -> { Player.count }, 1 do
+      scrape_members(club, [[10_298, "Tazwar, Toki Md"]])
+    end
+  end
 end

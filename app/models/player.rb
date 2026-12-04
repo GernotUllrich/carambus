@@ -78,6 +78,15 @@ class Player < ApplicationRecord
     self.fl_name = "#{firstname} #{lastname}".strip
   end
 
+  # Plan 56-10: Derselbe mehrteilige Name kommt je Quelle verschieden in Vor-/Nachname zerlegt an
+  # („Wilmer Rivera" / „Bruno" vs. „Wilmer" / „Rivera Bruno"). fl_name ist die Aufteilungs-unabhängige
+  # Form; Vergleich ohne Groß-/Kleinschreibung und mit zusammengefassten Leerzeichen.
+  def self.normalize_fl_name(name) = name.to_s.squish.downcase
+
+  scope :with_fl_name, lambda { |name|
+    where("lower(regexp_replace(players.fl_name, '\\s+', ' ', 'g')) = ?", normalize_fl_name(name))
+  }
+
   serialize :data, coder: JSON, type: Hash
   # for teams:
   #  data ordered by ba_id  then first player's data are copied into resp. fields of player record

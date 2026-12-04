@@ -310,8 +310,9 @@ class Club < ApplicationRecord
                    end
                    p
                  else
-                   p1 = Player.where(firstname: firstname, lastname: lastname, fl_name: name_, type: nil,
-                                     ba_id: dbu_nr).first
+                   p1 = existing_member_player(cc_id, dbu_nr, name_, season)
+                   p1 ||= Player.where(firstname: firstname, lastname: lastname, fl_name: name_, type: nil,
+                                       ba_id: dbu_nr).first
                    p1 ||= Player.where(firstname: firstname, lastname: lastname, fl_name: name_, type: nil,
                                        dbu_nr: dbu_nr).first
                    p1 ||= Player.joins(season_participations: %i[club season])
@@ -370,6 +371,24 @@ class Club < ApplicationRecord
     else
       Rails.logger.info "== scrape == No Players for club #{name} #{players_url}"
     end
+  end
+
+  # Plan 56-10: Mitglied über Kennungen statt über die Namensaufteilung finden. Die Liste liefert
+  # „Tazwar, Toki Md" (firstname „Toki Md"), angelegt wurde aber am ersten Leerzeichen („Toki" /
+  # „Md Tazwar") — die Suche mit der Listen-Aufteilung fand ihn danach nie wieder (Prod: bis zu 684 Kopien
+  # je Name). cc_id ist regionsspezifisch, daher nur in der eigenen Region. Bei mehreren Treffern (Altkopien,
+  # Bereinigung in 56-11) gewinnt der mit Zugehörigkeit zu diesem Verein, sonst der älteste.
+  def existing_member_player(cc_id, dbu_nr, name, season)
+    candidates = Player.where(type: nil, cc_id: cc_id, region_id: region_id).to_a if cc_id.present?
+    if candidates.blank? && dbu_nr.to_i.positive?
+      candidates = Player.where(type: nil, dbu_nr: dbu_nr).with_fl_name(name).to_a
+    end
+    return nil if candidates.blank?
+    return candidates.first if candidates.one?
+
+    member_ids = SeasonParticipation.where(club_id: id, season_id: season&.id, player_id: candidates.map(&:id))
+      .pluck(:player_id)
+    candidates.find { |pl| member_ids.include?(pl.id) } || candidates.min_by(&:id)
   end
 
   # Change-Gate-Content (Phase 23, Roster): normalisierte Spielerzeilen der Mitgliederliste

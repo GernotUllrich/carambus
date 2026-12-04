@@ -116,6 +116,16 @@ module PlayerFinder
         return player
       end
       
+      # 4b. Plan 56-10: gleicher Gesamtname, andere Aufteilung in Vor-/Nachname („Wilmer Rivera" / „Bruno"
+      # vs. „Wilmer" / „Rivera Bruno"). Rangfolge (Betreiber 2026-12-04): Zugehörigkeit zum Verein in der
+      # Saison → dbu_nr → meiste Verknüpfungen. Ein Treffer genügt — keine Neuanlage.
+      player = find_by_fl_name_ranked("#{firstname} #{lastname}", club_id, season_id)
+      if player.present?
+        Rails.logger.info "==== find_player ==== Found by fl_name (split '#{firstname}' / '#{lastname}') → Player #{player.id}"
+        update_player_if_needed(player, firstname, lastname, cc_id, dbu_nr, region_id)
+        return player
+      end
+
       # 5. Last resort: Create new player
       if allow_create
         create_new_player(firstname, lastname, cc_id, dbu_nr, club_id, region_id)
@@ -134,6 +144,22 @@ module PlayerFinder
             .distinct
     end
     
+    def find_by_fl_name_ranked(full_name, club_id, season_id)
+      players = Player.where(type: nil).with_fl_name(full_name).to_a
+      return players.first if players.size <= 1
+
+      if club_id.present? && season_id.present?
+        member_ids = SeasonParticipation.where(club_id: club_id, season_id: season_id, player_id: players.map(&:id))
+          .pluck(:player_id)
+        member = players.find { |p| member_ids.include?(p.id) }
+        return member if member
+      end
+      with_dbu = players.select { |p| p.dbu_nr.to_i.positive? && p.dbu_nr < 999_000_000 }
+      return with_dbu.first if with_dbu.one?
+
+      select_best_player(with_dbu.presence || players)
+    end
+
     def select_best_player(players)
       # Select player with most associations (most likely the "real" one)
       players.max_by do |p|
