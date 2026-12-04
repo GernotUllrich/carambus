@@ -319,6 +319,12 @@ class Tournament::PublicCcScraper < ApplicationService
 
     # Now create seedings for all players in the unified player_list
     Rails.logger.info "==== scrape ==== Creating seedings for #{player_list.count} players from combined registration and participant lists"
+    # Neue Seedings gleich mit State (aus Listen und bereits vorhandenen Spielen) und Meldelisten-Verein
+    # anlegen — sonst entstünde je neuem Seeding eine zweite Version (create + update).
+    # Nur wer erst in diesem Lauf über Rangliste/Spiele participated wird, bekommt noch ein Update.
+    initial_participant_ids = participant_player_ids.to_set
+    initial_participated_ids = GameParticipation.joins(:game).where(games: {tournament_id: @tournament.id})
+      .distinct.pluck(:player_id).compact.to_set
     player_list.each_with_index do |(fl_name, (player, club, position)), idx|
       next unless player.present?
 
@@ -331,7 +337,9 @@ class Tournament::PublicCcScraper < ApplicationService
 
       seeding = Seeding.find_by_player_id_and_tournament_id(player.id, @tournament.id)
       if seeding.blank?
-        seeding = Seeding.new(player_id: player.id, tournament: @tournament, position: position || idx)
+        seeding = Seeding.new(player_id: player.id, tournament: @tournament, position: position || idx,
+          state: seeding_target_state(player.id, initial_participant_ids, initial_participated_ids),
+          data: club.present? ? {"club_id" => club.id} : {})
         seeding.region_id = region.id
         unless seeding.save
           Rails.logger.error("==== scrape ==== Failed to create seeding for player #{player.id} (#{fl_name}): #{seeding.errors.full_messages.join(", ")}")
