@@ -234,8 +234,8 @@ class Tournament::PublicCcScraper < ApplicationService
     end
     player_list = {}
     # State-Quellen (CC = Wahrheit): wer in der Meldeliste bzw. Teilnehmerliste steht.
-    # Teilnehmerliste = aktiver Teilnehmer; nur Meldeliste = no_show; Teilnehmerliste
-    # ohne Meldeliste-Eintrag = per Schnellanmeldung reingekommen (aktiv, nur Log).
+    # Den State setzt apply_seeding_states! erst am Ende des Laufs, wenn auch Spiele und
+    # Rangliste gelesen sind (Plan 56-09).
     registration_player_ids = []
     participant_player_ids = []
     registration_link = tournament_link.gsub("meisterschaft", "meldeliste")
@@ -322,13 +322,9 @@ class Tournament::PublicCcScraper < ApplicationService
     player_list.each_with_index do |(fl_name, (player, club, position)), idx|
       next unless player.present?
 
-      # State aus den CC-Listen ableiten (CC = Wahrheit, bei jedem Scrape neu):
-      # in Teilnehmerliste => aktiver Teilnehmer (registered); nur in Meldeliste
-      # (nicht akkreditiert) => no_show. Schnellanmeldung (in Teilnehmerliste, aber
-      # nicht in Meldeliste) ist ein aktiver Teilnehmer — wird nur protokolliert.
+      # Nachmeldung (in Teilnehmerliste, aber nicht in Meldeliste) — wird nur protokolliert.
       in_participants = participant_player_ids.include?(player.id)
       in_registration = registration_player_ids.include?(player.id)
-      target_state = seeding_target_state(in_participants, participant_player_ids.any?)
       if in_participants && !in_registration
         Rails.logger.info("==== scrape ==== #{fl_name}: Schnellanmeldung (in Teilnehmerliste, nicht in Meldeliste)")
       end
@@ -341,14 +337,9 @@ class Tournament::PublicCcScraper < ApplicationService
           Rails.logger.error("==== scrape ==== Failed to create seeding for player #{player.id} (#{fl_name}): #{seeding.errors.full_messages.join(", ")}")
           next
         end
-        Rails.logger.info("Seeding[#{seeding.id}] created for #{fl_name} (state=#{target_state}).")
+        Rails.logger.info("Seeding[#{seeding.id}] created for #{fl_name}.")
       end
       remember_registration_club(seeding, club)
-      # CC = Wahrheit: State bei jedem Scrape angleichen (auch bestehende Seedings)
-      if seeding.state != target_state
-        seeding.update(state: target_state)
-        Rails.logger.info("==== scrape ==== Seeding[#{seeding.id}] #{fl_name}: state → #{target_state}")
-      end
     end
 
     # Verwaiste Seedings bereinigen: Spieler, die nicht (mehr) in den aktuellen CC-Listen
@@ -371,7 +362,10 @@ class Tournament::PublicCcScraper < ApplicationService
     end
 
     @tournament.reload
-    return if discipline&.name == "Biathlon"
+    if discipline&.name == "Biathlon"
+      apply_seeding_states!(participant_player_ids, [])
+      return
+    end
 
     # Delete games BEFORE processing results (if reload_game_results is true)
     # This ensures orphan games are deleted even if the results table doesn't exist
@@ -478,6 +472,7 @@ class Tournament::PublicCcScraper < ApplicationService
     ranking_html = Rails.env == "development" ? Version.http_get_with_ssl_bypass(uri) : Net::HTTP.get(uri)
     ranking_doc = Nokogiri::HTML(ranking_html)
     ranking_table = ranking_doc.css("aside table.silver table")[0]
+    ranked_player_ids = []
     header = []
     if ranking_table.present?
       ranking_table.css("tr")[1..].each do |tr|
@@ -554,12 +549,15 @@ class Tournament::PublicCcScraper < ApplicationService
             )
             seeding.region_id = region.id
             seeding.save if seeding.changed?
+            ranked_player_ids << seeding.player_id
           end
         end
       rescue StandardError => e
         Rails.logger.info("===== scrape ===== something wrong: #{e} #{e.backtrace}")
       end
     end
+
+    apply_seeding_states!(participant_player_ids, ranked_player_ids)
 
     @tournament.region_id = region.id
     @tournament.save! if @tournament.changed?
@@ -571,22 +569,35 @@ class Tournament::PublicCcScraper < ApplicationService
 
   private
 
-  # no_show nur ableiten, wenn es überhaupt eine Teilnehmerliste gibt (sonst hätten Turniere in der
-  # Anmeldephase 0 aktive Teilnehmer) UND der Turniertag erreicht ist (Plan 56-07).
-  #
-  # CC-Ablauf (Betreiber 2026-12-04): Gemeldete können schon vorab Teilnehmer werden, Nachmeldungen
-  # kommen direkt in die Teilnehmerliste — endgültig ist sie erst am Turniertag. BVBW pflegt sie
-  # Monate vorher (cc 985: 4 Teilnehmer, 134 Gemeldete). Vorher bleibt jeder Gemeldete registered.
-  #
-  # Achtung Benennung: "no_show" heißt hier fachlich "nicht zugelassen" (nicht in der finalen
-  # Teilnehmerliste), nicht "nicht erschienen". Der Location Server liest es genau so
-  # (use_clubcloud_as_participants: leerer Haken; Zählungen where.not(state: "no_show")).
-  # Die richtige Semantik (Teilnehmer → seeded) ist als eigener Plan vorgemerkt.
-  def seeding_target_state(in_participants, participants_present)
-    return "registered" unless participants_present
-    return "registered" unless @tournament.date.present? && @tournament.date.in_time_zone.to_date <= Date.current
+  # Seeding-State aus den CC-Quellen (Plan 56-09, Variante A). CC-Ablauf (Betreiber 2026-12-04):
+  # Meldeliste bis Meldeschluss; Gemeldete werden schon vorab Teilnehmer, Nachmeldungen kommen direkt
+  # in die Teilnehmerliste, endgültig ist sie erst am Turniertag. Was beim Turnier wirklich geschah,
+  # zeigen erst die Ergebnisse — oft bis zu 14 Tage später; bei Paket-Turnieren (Grand Prix,
+  # Vorgabepokal) kommt die Rangliste noch später als die Spiele, deshalb genügen Spiele allein.
+  #   participated = Rangliste ODER Spiele · seeded = Teilnehmerliste · registered = nur Meldeliste
+  # no_show setzt der Scraper nie (das wüsste nur der Turnierleiter). Die Leser verstehen beide
+  # Bedeutungen über Tournament#effective_participants (Plan 56-08).
+  def seeding_target_state(player_id, participant_ids, participated_ids)
+    return "participated" if participated_ids.include?(player_id)
+    return "seeded" if participant_ids.include?(player_id)
 
-    in_participants ? "registered" : "no_show"
+    "registered"
+  end
+
+  # Einmal je Seeding und Lauf, nach Listen, Spielen und Rangliste — kein Zwischenzustand
+  # seeded → participated im selben Lauf. Bei Paaren tragen Seeding und Spiel die Team-player_id.
+  def apply_seeding_states!(participant_player_ids, ranked_player_ids)
+    played_ids = GameParticipation.joins(:game).where(games: {tournament_id: @tournament.id})
+      .distinct.pluck(:player_id)
+    participated_ids = (ranked_player_ids + played_ids).compact.to_set
+    participant_ids = participant_player_ids.to_set
+    @tournament.seedings.where.not(player_id: nil).find_each do |seeding|
+      target_state = seeding_target_state(seeding.player_id, participant_ids, participated_ids)
+      next if seeding.state == target_state
+
+      seeding.update(state: target_state)
+      Rails.logger.info("==== scrape ==== Seeding[#{seeding.id}] player #{seeding.player_id}: state → #{target_state}")
+    end
   end
 
   # Plan 29-01 Task 2 (Betreiber 2026-10-20: der Verein der DBU-Meldeliste bestimmt das Logo):
