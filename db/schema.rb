@@ -10,7 +10,7 @@
 #
 # It's strongly recommended that you check this file into your version control system.
 
-ActiveRecord::Schema[7.2].define(version: 2026_12_03_120000) do
+ActiveRecord::Schema[7.2].define(version: 2026_12_05_120000) do
   # These are extensions that must be enabled in order to support this database
   enable_extension "plpgsql"
 
@@ -345,6 +345,7 @@ ActiveRecord::Schema[7.2].define(version: 2026_12_03_120000) do
     t.boolean "global_context", default: false
     t.index ["game_id", "player_id", "role"], name: "index_game_participations_on_foreign_keys", unique: true
     t.index ["global_context"], name: "index_game_participations_on_global_context"
+    t.index ["player_id"], name: "index_game_participations_on_player_id"
     t.index ["region_id"], name: "index_game_participations_on_region_id"
   end
 
@@ -723,6 +724,8 @@ ActiveRecord::Schema[7.2].define(version: 2026_12_03_120000) do
     t.integer "region_id"
     t.boolean "global_context", default: false
     t.index ["global_context"], name: "index_party_games_on_global_context"
+    t.index ["player_a_id"], name: "index_party_games_on_player_a_id"
+    t.index ["player_b_id"], name: "index_party_games_on_player_b_id"
     t.index ["region_id"], name: "index_party_games_on_region_id"
   end
 
@@ -802,6 +805,7 @@ ActiveRecord::Schema[7.2].define(version: 2026_12_03_120000) do
     t.datetime "updated_at", null: false
     t.boolean "global_context", default: false
     t.index ["global_context"], name: "index_player_rankings_on_global_context"
+    t.index ["player_id"], name: "index_player_rankings_on_player_id"
   end
 
   create_table "players", force: :cascade do |t|
@@ -991,6 +995,7 @@ ActiveRecord::Schema[7.2].define(version: 2026_12_03_120000) do
     t.integer "region_id"
     t.boolean "global_context", default: false
     t.index ["global_context"], name: "index_seedings_on_global_context"
+    t.index ["player_id"], name: "index_seedings_on_player_id"
     t.index ["region_id"], name: "index_seedings_on_region_id"
   end
 
