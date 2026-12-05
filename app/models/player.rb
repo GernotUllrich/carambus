@@ -232,8 +232,22 @@ class Player < ApplicationRecord
                region_id: players[0].andand.region_id
       }
 
-      Team.where(args).first || Team.create!(args)
+      find_team(players) || Team.create!(args)
     end
+  end
+
+  # Plan 56-13: vorhandenes Team ueber die MENGE der player_ids (Reihenfolge, cc_id, ba_id, Schreibweise egal),
+  # bei Dubletten das aelteste. Frueher `Team.where(data: …)` auf den ganzen Text — jede neue cc_id eines
+  # Spielers (Vereinswechsel) legte ein weiteres Team an (Prod 2026-12-05: 554 Gruppen, 615 Kopien).
+  # Eine Abfrage: Spieler 20991 („leer") steckt in ~21 000 Platzhalter-Teams, die duerfen nicht nach Ruby.
+  def self.find_team(players)
+    ids = players.map(&:id)
+    return nil if ids.size < 2 || ids.any?(&:nil?)
+
+    Team.where("players.data LIKE ?", "%\"player_id\":#{ids.min}%")
+      .where("ARRAY(SELECT (x->>'player_id')::bigint FROM jsonb_array_elements((players.data::jsonb)->'players') x " \
+             "ORDER BY 1) = ARRAY[?]::bigint[]", ids.sort)
+      .order(:id).first
   end
 
   # Verein der juengsten Saison. Mehrere Zugehoerigkeiten in derselben Saison sind haeufig

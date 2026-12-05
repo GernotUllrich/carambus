@@ -755,4 +755,53 @@ namespace :players do
     result.each { |label, n| puts "#{label}: #{n}" }
     puts armed ? "ARMED: geschrieben" : "DRY-RUN: nichts geschrieben (ARMED=1 zum Schreiben)"
   end
+
+  # Plan 56-13: Teams mit derselben Spielermenge auf das aelteste zusammenfuehren (Platzhalter-Teams bleiben).
+  #   bundle exec rake players:merge_team_duplicates            # Trockenlauf, schreibt Report + Mapping
+  #   bundle exec rake players:merge_team_duplicates ARMED=1    # schreibt (Authority → Versionen → Sync)
+  # Das Mapping geht danach per players:apply_merge_map an die Regional-Server.
+  desc "Team-Dubletten (gleiche Spielermenge) zusammenfuehren (ARMED=1 schreibt)"
+  task merge_team_duplicates: :environment do
+    armed = %w[1 true].include?(ENV["ARMED"])
+    ts = Time.now.strftime("%Y%m%d_%H%M%S")
+    log = Logger.new(Rails.root.join("log", "team_merge_#{ts}.log"))
+    version_start = PaperTrail::Version.maximum(:id).to_i
+    started = Time.now
+
+    merger = Player::TeamDuplicateMerger.new(armed: armed, log: log).call
+
+    report = Rails.root.join("log", "team_merge_#{ts}.csv")
+    CSV.open(report, "w") do |csv|
+      csv << %w[master_id copy_ids expected_versions]
+      merger.merges.each { |m| csv << [m[:master_id], m[:copy_ids].join(" "), m[:expected_versions]] }
+    end
+
+    puts "#{armed ? "ARMED" : "DRY-RUN"}: #{merger.merges.size} Gruppen, #{merger.mapping.size} Kopien → Master"
+    puts "Erwartete Versionen (Verweise + destroy): ~#{merger.expected_versions}"
+    puts "Report: #{report}"
+    # Nur mit Inhalt: ein leerer Folgelauf soll nicht die juengste Mapping-Datei stellen
+    if merger.mapping.any?
+      map_file = Rails.root.join("log", "team_merge_map_#{ts}.json")
+      File.write(map_file, JSON.pretty_generate(merger.mapping))
+      puts "Mapping (fuer players:apply_merge_map auf den Regional-Servern): #{map_file}"
+    end
+    if armed
+      versions = PaperTrail::Version.where("id > ?", version_start)
+      puts "Versionen erzeugt: #{versions.count} (ohne region_id: #{versions.where(region_id: nil).count}), " \
+        "Laufzeit #{(Time.now - started).round}s"
+    end
+  end
+
+  # Plan 56-13: Phantom-Spieler (Kunstnamen aus dem Paar-Parse) loeschen — nur ohne Verweise, s. Player::PhantomPurger.
+  # Gleich auf Authority und Regional-Servern.
+  #   bundle exec rake players:destroy_phantoms IDS=90722,90723 [ARMED=1]
+  desc "Phantom-Spieler ohne Verweise loeschen (IDS=a,b,… ARMED=1 schreibt)"
+  task destroy_phantoms: :environment do
+    armed = %w[1 true].include?(ENV["ARMED"])
+    ids = ENV.fetch("IDS").split(",").map { |s| Integer(s.strip) }
+    purger = Player::PhantomPurger.new(ids, armed: armed).call
+    puts "#{armed ? "ARMED: geloescht" : "DRY-RUN: loeschbar"}: #{purger.deleted.size} #{purger.deleted.join(",")}"
+    purger.blocked.each { |id, reasons| puts "blockiert #{id}: #{reasons.join(", ")}" }
+    puts "nicht vorhanden: #{purger.missing.size} #{purger.missing.join(",")}"
+  end
 end

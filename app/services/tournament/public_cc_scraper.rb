@@ -663,14 +663,10 @@ class Tournament::PublicCcScraper < ApplicationService
     players
   end
 
-  # Vorhandenes Team aus genau diesen zwei Spielern (Reihenfolge egal) oder neu. `team_from_players`
-  # allein findet nur bei gleicher Reihenfolge (Team.where(data:)) und legte sonst ein Duplikat an.
+  # Vorhandenes Team aus genau diesen zwei Spielern (Reihenfolge egal) oder neu. Seit Plan 56-13 sucht
+  # `team_from_players` selbst ueber die Spielermenge (Player.find_team).
   def team_for(p1, p2)
-    ids = [p1.id, p2.id].sort
-    existing = Team.where("data LIKE ?", "%\"player_id\":#{p1.id}%").order(:id).find do |t|
-      t.data.is_a?(Hash) && Array(t.data["players"]).map { |h| h["player_id"] }.sort == ids
-    end
-    existing || Player.team_from_players([p1, p2])
+    Player.team_from_players([p1, p2])
   end
 
   # Plan 56-05: das Ranglisten-Ergebnis ersetzt `data`, die Meldelisten-`club_id`
