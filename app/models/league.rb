@@ -577,16 +577,12 @@ class League < ApplicationRecord
       return
     end
 
-    deep = skipped = deferred = failed = foreign = 0
+    counts = Hash.new(0)
     # Gleichnamige Ligen derselben Sparte in verschiedenen Wettbewerbs-Gruppen (BLMR: „Verbandsliga" je für PBVRW und
     # PBVM) sind verschiedene Ligen. Ohne Unterscheidung fände der Namens-Lookup beide im selben Record ⇒ cc_id-Ping-Pong
     # und vermischte Teams/Partien. Die Gruppe wird dann zur Staffel — nur dann, damit eindeutige Ligen unverändert bleiben.
     ambiguous = overview.leagues.group_by { |e| [e.name, e.branch] }.select { |_, es| es.size > 1 }.keys.to_set
     overview.leagues.each_with_index do |entry, ix|
-      if entry.staffeln > 1
-        Rails.logger.info "===== scrape ===== #{region.shortname} #{entry.name}: #{entry.staffeln} Staffeln — Format im neuen Weg offen, übersprungen"
-        next
-      end
       # Erst die Detailseite, dann die Liga: nur sie verrät, ob die Liga dieser Region gehört. Eine „Quelle"
       # (z. B. DBU-Bundesliga in der NBV-Liste, eigene NBV-cc_id) ist eine Spiegelung — wie im alten Weg nicht übernehmen.
       page = nil
@@ -596,54 +592,108 @@ class League < ApplicationRecord
             overview.first_league
           elsif budget[:left] < 1
             budget[:deferred] += 1
-            deferred += 1
+            counts[:deferred] += 1
             next
           else
             parser.parse_league(client.tm_post("tmpla.php", entry.p))
           end
         if page.source
-          foreign += 1
+          counts[:foreign] += 1
           Rails.logger.info "===== scrape ===== #{region.shortname} #{entry.name}: Quelle #{page.source.truncate(60)} — übersprungen"
           next
         end
       end
       branch = Branch.find_by_name(entry.branch)
-      staffel = entry.group if ambiguous.include?([entry.name, entry.branch])
-      league = find_or_initialize_cc_league(region, season, entry.cc_id, nil, entry.name, branch, staffel)
-      # Nur-Liste (ohne Detailseite): Quelle unbekannt ⇒ keine neuen Ligen, nur bestehende pflegen.
-      next if league.new_record? && page.nil?
-
-      league.assign_attributes({shortname: entry.shortname.presence, cc_id: entry.cc_id, discipline: branch}.compact)
-      league.source_url ||= client.url_for("tmpla.php", p: entry.p)
-      if league.changed?
-        league.region_id = region.id
-        league.save!
-      end
-      next unless page
-
-      content = cc_tm_standings_content(page)
-      if ScrapeFingerprint.deep?(league, "standings", content)
-        stats = League::ClubCloudScraper.new(league: league, **opts.except(:tm_client, :post_budget))
-          .scrape_from_tm_page(page, league_url: client.url_for("tmpla.php", p: entry.p))
-        # Nur committen, wenn nichts übersprungen wurde — sonst gälte die Liga beim nächsten Lauf als „unverändert".
-        if stats[:skipped].zero?
-          ScrapeFingerprint.for(league, "standings").commit!(content)
-        else
-          Rails.logger.warn "===== scrape ===== #{region.shortname} #{entry.name}: #{stats[:skipped]} von #{stats[:parties]} " \
-                            "Partien übersprungen (Team/Verein fehlt) — Gate nicht committet"
-        end
-        deep += 1
+      if entry.staffeln > 1
+        scrape_cc_tm_staffeln(region, season, entry, branch, page, client, parser, budget, counts, opts)
       else
-        skipped += 1
+        staffel = entry.group if ambiguous.include?([entry.name, entry.branch])
+        result = scrape_cc_tm_league_page(region, season, entry, branch, page, client.url_for("tmpla.php", p: entry.p),
+          opts, staffel: staffel)
+        counts[result] += 1 if result
       end
     rescue parser::UnexpectedPage, ClubCloudPublicClient::Error => e
-      failed += 1
+      counts[:failed] += 1
       Rails.logger.warn "===== scrape ===== #{region.shortname} #{entry.name}: #{e.class.name.demodulize} #{e.message} — Liga übersprungen"
     end
-    Rails.logger.info "===== scrape ===== CC-Change-Gate #{region.shortname} (tm): deep=#{deep} skipped_unchanged=#{skipped} " \
-                      "deferred=#{deferred} failed=#{failed} foreign=#{foreign}"
+    Rails.logger.info "===== scrape ===== CC-Change-Gate #{region.shortname} (tm): deep=#{counts[:deep]} " \
+                      "skipped_unchanged=#{counts[:skipped]} deferred=#{counts[:deferred]} failed=#{counts[:failed]} " \
+                      "foreign=#{counts[:foreign]}"
     ScrapeListGuard.warn_if_empty("Leagues #{region.shortname} #{season.name}", overview.leagues.size,
       League.where(season: season, organizer: region).count)
+  end
+
+  # Plan 56-04b: Liga mit mehreren Staffeln — die Liga-Seite zeigt den ersten Reiter, jede weitere Staffel ist ein
+  # eigener POST. Jede Staffel ist eine eigene Carambus-Liga (cc_id + cc_id2, wie im alten GET-Weg) mit eigenem Gate.
+  # Nur mit Detailseite: ohne sie ist die Zuordnung Staffel → Liga unbekannt. Weicht die Reiterzahl von der Übersicht
+  # ab, ist die Seite nicht die erwartete ⇒ ganze Liga übersprungen, nichts geschrieben.
+  def self.scrape_cc_tm_staffeln(region, season, entry, branch, page, client, parser, budget, counts, opts)
+    return if page.nil?
+
+    unless page.staffeln.size == entry.staffeln
+      raise parser::UnexpectedPage, "#{page.staffeln.size} Staffel-Reiter statt #{entry.staffeln} laut Übersicht"
+    end
+
+    page.staffeln.each do |staffel|
+      staffel_page =
+        if staffel.active
+          page
+        elsif budget[:left] < 1
+          budget[:deferred] += 1
+          counts[:deferred] += 1
+          next
+        else
+          parser.parse_league(client.tm_post("tmpla.php", staffel.p))
+        end
+      if staffel_page.source
+        counts[:foreign] += 1
+        next
+      end
+      result = scrape_cc_tm_league_page(region, season, entry, branch, staffel_page,
+        client.url_for("tmpla.php", p: staffel.p), opts, staffel: staffel.name, cc_id2: staffel.cc_id2)
+      counts[result] += 1 if result
+    rescue parser::UnexpectedPage, ClubCloudPublicClient::Error => e
+      counts[:failed] += 1
+      Rails.logger.warn "===== scrape ===== #{region.shortname} #{entry.name} #{staffel.name}: " \
+                        "#{e.class.name.demodulize} #{e.message} — Staffel übersprungen"
+    end
+  end
+
+  # Eine Liga-Seite (Einzelliga oder Staffel) → Carambus-Liga pflegen → Change-Gate → Deep-Scrape.
+  # Ergebnis :deep / :skipped, nil = nichts zu tun (Nur-Liste ohne bestehende Liga oder ohne Detailseite).
+  def self.scrape_cc_tm_league_page(region, season, entry, branch, page, url, opts, staffel: nil, cc_id2: nil)
+    league = find_or_initialize_cc_league(region, season, entry.cc_id, cc_id2, entry.name, branch, staffel)
+    # Nur-Liste (ohne Detailseite): Quelle unbekannt ⇒ keine neuen Ligen, nur bestehende pflegen.
+    return nil if league.new_record? && page.nil?
+
+    attrs = {shortname: entry.shortname.presence, cc_id: entry.cc_id, discipline: branch}
+    if cc_id2
+      # Vereinheitlichte Staffel-Schreibweise nicht auf die CC-Variante zurückdrehen (wie im alten Weg).
+      same = League.staffel_key(league.staffel_text, region) == League.staffel_key(staffel, region)
+      attrs[:cc_id2] = cc_id2
+      attrs[:staffel_text] = same ? league.staffel_text : staffel
+    end
+    league.assign_attributes(attrs.compact)
+    league.source_url ||= url
+    if league.changed?
+      league.region_id = region.id
+      league.save!
+    end
+    return nil unless page
+
+    content = cc_tm_standings_content(page)
+    return :skipped unless ScrapeFingerprint.deep?(league, "standings", content)
+
+    stats = League::ClubCloudScraper.new(league: league, **opts.except(:tm_client, :post_budget))
+      .scrape_from_tm_page(page, league_url: url)
+    # Nur committen, wenn nichts übersprungen wurde — sonst gälte die Liga beim nächsten Lauf als „unverändert".
+    if stats[:skipped].zero?
+      ScrapeFingerprint.for(league, "standings").commit!(content)
+    else
+      Rails.logger.warn "===== scrape ===== #{region.shortname} #{league.name}: #{stats[:skipped]} von #{stats[:parties]} " \
+                        "Partien übersprungen (Team/Verein fehlt) — Gate nicht committet"
+    end
+    :deep
   end
 
   # Gate-Content des neuen Wegs: Tabelle + Spielplanzeilen (Termin, Teams, Ergebnis, Bemerkung), deterministisch.

@@ -201,7 +201,8 @@ class LeagueScrapeTmTest < ActiveSupport::TestCase
     assert_includes l357.source_url, "tmpla.php"
     assert_equal [357], League.where(organizer: nbv, season: @season).pluck(:cc_id), "Fehlerseiten legen nichts an"
     refute client.posts.any? { |_, p| p.end_with?("|354") }, "354 kommt aus der Übersicht, kein eigener POST"
-    refute client.posts.any? { |_, p| p.end_with?("|362") }, "Kreisklasse (2 Staffeln) bleibt übersprungen"
+    assert client.posts.any? { |_, p| p.end_with?("|362") }, "Kreisklasse (2 Staffeln) wird seit 56-04b abgerufen"
+    assert_nil League.find_by(cc_id: 362, organizer: nbv, season: @season), "Fehlerseite der Staffel-Liga legt nichts an"
   end
 
   test "LV, nur Liste (ohne Detailseiten): keine neuen Ligen, bestehende werden gepflegt" do
@@ -335,5 +336,80 @@ class LeagueScrapeTmTest < ActiveSupport::TestCase
     blmr = blmr_region
     run_tm(region: blmr, overview: "tmpla_overview_blmr.html", pages: BLMR_PAGES.merge("13-0-2026/2027-587" => "tmpla_league_nbv_357.html"))
     assert_nil League.find_by(organizer: blmr, season: @season, cc_id: 587).staffel_text, "Oberliga gibt es nur einmal"
+  end
+
+  # --- Plan 56-04b: Ligen mit mehreren Staffeln (NBV Kreisklasse - Pool 362: A = 12, B = 13) -----------------------
+  NBV_362 = "20|0|2026/2027|362"
+  STAFFEL_PAGES = {NBV_362 => "tmpla_league_nbv_362.html", "#{NBV_362}|13" => "tmpla_league_nbv_362_13.html"}.freeze
+
+  def staffel_setup
+    nbv = nbv_region
+    [P.parse_league(File.read(DIR.join("tmpla_league_nbv_362.html"))),
+      P.parse_league(File.read(DIR.join("tmpla_league_nbv_362_13.html")))].flat_map(&:teams).map(&:club_cc_id).uniq
+      .each_with_index do |cc, i|
+        Club.create!(id: BASE + 60 + i, name: "NBV-Verein #{cc}", shortname: "N#{cc}", cc_id: cc, region: nbv)
+      end
+    leagues = {12 => "A", 13 => "B"}.map.with_index do |(id2, st), i|
+      League.create!(id: BASE + 70 + i, name: "Kreisklasse - Pool", shortname: "EKKP", cc_id: 362, cc_id2: id2, discipline: Branch.find_by_name("Pool"),
+        staffel_text: st, organizer: nbv, season: @season)
+    end
+    [nbv, leagues]
+  end
+
+  def staffel_ids(nbv) = League.where(organizer: nbv, season: @season, cc_id: 362).order(:id).pluck(:id)
+
+  test "Staffeln: jede Staffel füllt ihre vorhandene Liga (cc_id2), keine neuen Ligen, zweiter Lauf 0 Versionen" do
+    nbv, (a, b) = staffel_setup
+    client = run_tm(region: nbv, overview: "tmpla_overview_nbv.html", pages: STAFFEL_PAGES)
+
+    assert_equal [a.id, b.id], staffel_ids(nbv)
+    assert_equal 1, client.posts.count { |_, p| p == "#{NBV_362}|13" }, "Staffel A kommt von der Liga-Seite, nur B extra"
+    refute client.posts.any? { |_, p| p == "#{NBV_362}|12" }
+    teams_a = P.parse_league(File.read(DIR.join("tmpla_league_nbv_362.html"))).teams.map(&:name).sort
+    assert_equal teams_a, a.reload.league_teams.pluck(:name).sort
+    assert b.reload.parties.any? && a.parties.any?
+    assert_empty a.league_teams.pluck(:id) & b.league_teams.pluck(:id)
+    assert ScrapeFingerprint.where(scope: "standings", fingerprintable: [a, b]).count == 2, "je Staffel ein Gate"
+
+    v0 = PaperTrail::Version.count
+    run_tm(region: nbv, overview: "tmpla_overview_nbv.html", pages: STAFFEL_PAGES)
+    assert_equal v0, PaperTrail::Version.count
+    assert_equal [a.id, b.id], staffel_ids(nbv)
+  end
+
+  test "Staffeln: Altbestand ohne cc_id2 wird über den Staffelnamen gefunden und bekommt cc_id2" do
+    nbv, (a, b) = staffel_setup
+    a.update_columns(cc_id2: nil) # zwei Staffeln ohne cc_id2 verbietet die Eindeutigkeit (cc_id + cc_id2)
+    run_tm(region: nbv, overview: "tmpla_overview_nbv.html", pages: STAFFEL_PAGES)
+
+    assert_equal [a.id, b.id], staffel_ids(nbv)
+    assert_equal [[12, "A"], [13, "B"]], [a.reload, b.reload].map { |l| [l.cc_id2, l.staffel_text] }
+  end
+
+  test "Staffeln: Budget reicht nur für die Liga-Seite ⇒ Staffel A gescrapt, B verschoben" do
+    nbv, (a, b) = staffel_setup
+    # Übersicht NBV: erste Liga (354) ohne POST; Kreisklasse 362 ist die 9. Liga — nur sie bekommt hier Seiten
+    budget = {left: 100, deferred: 0}
+    client = FakeClient.new(budget, overview: "tmpla_overview_nbv.html", pages: STAFFEL_PAGES)
+    def client.tm_post(page, p)
+      @budget[:left] = 0 if p == "20|0|2026/2027|362"
+      super.tap { @budget[:left] = [@budget[:left], 0].max }
+    end
+    League.scrape_leagues_from_cc_tm(nbv, @season, league_details: true, tm_client: client, post_budget: budget)
+
+    assert ScrapeFingerprint.where(scope: "standings", fingerprintable: a).exists?
+    refute ScrapeFingerprint.where(scope: "standings", fingerprintable: b).exists?
+    assert_empty b.reload.parties
+    refute client.posts.any? { |_, p| p == "#{NBV_362}|13" }
+    assert budget[:deferred].positive?
+  end
+
+  test "Staffeln: Reiterzahl weicht von der Übersicht ab ⇒ nichts geschrieben" do
+    nbv, (a, b) = staffel_setup
+    run_tm(region: nbv, overview: "tmpla_overview_nbv.html", pages: {NBV_362 => "tmpla_league_nbv_357.html"})
+
+    assert_equal [a.id, b.id], staffel_ids(nbv)
+    assert_empty a.reload.parties
+    refute ScrapeFingerprint.where(scope: "standings", fingerprintable: [a, b]).exists?
   end
 end

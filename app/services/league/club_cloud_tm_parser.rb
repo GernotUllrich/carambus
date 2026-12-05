@@ -4,6 +4,7 @@
 #
 #   tmpla.php  (leer)                  → Liga-Liste + Detail der ersten Liga          → parse_overview / parse_league
 #   tmpla.php  p=<f>|0|<Saison>|<Liga> → Liga: Kopf, Tabelle, Spielplan, Berichts-IDs  → parse_league
+#   tmpla.php  p=…|<Liga>|<Staffel>    → eine Staffel (ohne Staffel-Feld: der erste Reiter) → parse_league
 #   tmtea.php  p=<f>-0-<Saison>-<Liga>-0-<Team> → Kader (Verein, Spieler mit DBU-Nr.)  → parse_team
 #   tmrep.php  p=…|<Bericht>&pdf=1     → Spielbericht als PDF                          → parse_report_pdf
 #
@@ -23,7 +24,10 @@ module League::ClubCloudTmParser
   Team = Data.define(:cc_id, :name, :club_cc_id, :p)
   PartyRow = Data.define(:round_name, :day_seqno, :date, :team_a_name, :team_b_name,
     :club_a_cc_id, :club_b_cc_id, :result, :report_cc_id, :report_p, :remarks)
-  LeaguePage = Data.define(:name, :competition, :branch, :standings, :teams, :parties, :source)
+  # Plan 56-04b: Staffel-Reiter im Kopf (Zeile „Staffel“). cc_id2 = 5. Feld des p, identisch mit dem cc_id2 des
+  # alten GET-Wegs (NBV 362: 12/13, BVBW 162: 153–163). active = die Staffel, die diese Seite zeigt.
+  Staffel = Data.define(:cc_id2, :name, :p, :active)
+  LeaguePage = Data.define(:name, :competition, :branch, :standings, :teams, :parties, :source, :staffeln)
   Member = Data.define(:name, :dbu_nr, :status, :rank)
   TeamPage = Data.define(:name, :club_cc_id, :members)
   Game = Data.define(:round_name, :seqno, :discipline, :pos_a, :player_a, :score_a, :score_b, :player_b, :pos_b,
@@ -70,22 +74,25 @@ module League::ClubCloudTmParser
     require_heading!(doc, "Liga-Seite", /SPIELPLAN/)
     # Kopf: „Dachverband" (DBU) bzw. „Verband" (Landesverbände). „Quelle" = Liga wird von einem anderen
     # Verband geführt und hier nur gespiegelt (z. B. DBU-Bundesliga in der NBV-Liste, eigene NBV-cc_id).
-    head = key_values(find_table!(doc, "Liga-Seite (Kopf)", /\A(Dachverband|Verband)\b/))
+    head_table = find_table!(doc, "Liga-Seite (Kopf)", /\A(Dachverband|Verband)\b/)
+    head = key_values(head_table)
     competition = head["Wettbewerb"] or raise UnexpectedPage, "Liga-Seite: Kopf ohne Wettbewerb"
     name = head["Liga"] or raise UnexpectedPage, "Liga-Seite: Kopf ohne Liga"
 
     source = head["Quelle"].presence
     branch = competition.split(":").first.strip
+    staffeln = parse_staffeln(doc, head_table)
     # Gespiegelte Liga: Rumpf hat ein anderes Zeilenformat (ohne Berichtsformulare) und gehört dem Quell-Verband —
     # nicht lesen. Verbraucher müssen `source` prüfen, bevor sie die (leeren) Listen verwenden.
     if source
       return LeaguePage.new(name: name, competition: competition, branch: branch,
-        standings: [], teams: [], parties: [], source: source)
+        standings: [], teams: [], parties: [], source: source, staffeln: staffeln)
     end
 
     LeaguePage.new(
       name: name, competition: competition, branch: branch,
-      standings: parse_standings(doc), teams: parse_teams(doc), parties: parse_schedule(doc), source: nil
+      standings: parse_standings(doc), teams: parse_teams(doc), parties: parse_schedule(doc), source: nil,
+      staffeln: staffeln
     )
   end
 
@@ -225,6 +232,22 @@ module League::ClubCloudTmParser
     end
 
     input["value"]
+  end
+
+  # Reiter der Kopfzeile „Staffel“ in Anzeigereihenfolge; Einzelliga (keine Zeile) ⇒ [].
+  def parse_staffeln(doc, head_table)
+    row = head_table.css("> tr").find { |tr| tr.at_css("> td")&.text&.strip == "Staffel" }
+    return [] unless row
+
+    staffeln = row.css("ul.tabstrip li").map do |li|
+      button = li.at_css("button[form]") or raise UnexpectedPage, "Liga-Seite: Staffel-Reiter ohne Formular"
+      p = form_p(doc, button, "tmpla.php")
+      Staffel.new(cc_id2: p_field(p, 4), name: button.text.strip, p: p, active: li["class"].to_s.include?("aktiverReiter"))
+    end
+    raise UnexpectedPage, "Liga-Seite: Staffel-Zeile ohne Reiter" if staffeln.empty?
+    raise UnexpectedPage, "Liga-Seite: nicht genau ein aktiver Staffel-Reiter" unless staffeln.count(&:active) == 1
+
+    staffeln
   end
 
   def p_field(p, index) = p.split(/[|-]/)[index].to_i

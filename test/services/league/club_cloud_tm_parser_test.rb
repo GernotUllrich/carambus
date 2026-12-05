@@ -199,4 +199,39 @@ class League::ClubCloudTmParserTest < ActiveSupport::TestCase
     assert_equal "DBU & BLMR", overview.leagues.find { |l| l.cc_id == 587 }.group
     assert_equal ["Mannschaft"], P.parse_overview(html("tmpla_overview_nbv.html")).leagues.map(&:group).uniq.first(1)
   end
+
+  # --- Plan 56-04b: Staffeln -------------------------------------------------------------------------
+
+  test "Liga mit 2 Staffeln: Reiter mit cc_id2 = altem cc_id2, erste Staffel aktiv" do
+    league = P.parse_league(html("tmpla_league_nbv_362.html"))
+
+    assert_equal [[12, "A", "20|0|2026/2027|362|12", true], [13, "B", "20|0|2026/2027|362|13", false]],
+      league.staffeln.map { |s| [s.cc_id2, s.name, s.p, s.active] }
+    assert_equal "Kreisklasse - Pool", league.name
+    assert league.parties.any?, "Seite ohne Staffel-Feld zeigt die aktive Staffel A"
+  end
+
+  test "Staffel-Seite liest sich wie eine Einzelliga, aktiv ist ihr eigener Reiter" do
+    a = P.parse_league(html("tmpla_league_nbv_362.html"))
+    b = P.parse_league(html("tmpla_league_nbv_362_13.html"))
+
+    assert_equal 13, b.staffeln.find(&:active).cc_id2
+    assert b.standings.any? && b.teams.any? && b.parties.any?
+    assert_empty a.teams.map(&:name) & b.teams.map(&:name), "A und B haben verschiedene Teams"
+  end
+
+  test "Liga mit 9 Staffeln: Reihenfolge der Reiter, aktiv ist der erste (nicht die kleinste ID)" do
+    league = P.parse_league(html("tmpla_league_bvbw_162.html"))
+
+    assert_equal ["Nord 1", "Nord 2", "Ost 1", "Ost 2", "Süd 1", "Süd 2", "Süd 3", "West 1", "West 2"],
+      league.staffeln.map(&:name)
+    assert_equal [155, 156, 157, 158, 153, 154, 162, 159, 163], league.staffeln.map(&:cc_id2)
+    assert_equal 155, league.staffeln.find(&:active).cc_id2
+    assert_equal 9, P.parse_overview(html("tmpla_overview_bvbw.html")).leagues.find { |l| l.cc_id == 162 }.staffeln
+  end
+
+  test "Einzelligen haben keine Staffeln" do
+    assert_empty P.parse_league(html("tmpla_league_220.html")).staffeln
+    assert_empty P.parse_league(html("tmpla_league_nbv_357.html")).staffeln
+  end
 end
