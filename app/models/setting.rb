@@ -993,32 +993,34 @@ class Setting < ApplicationRecord
 
     # SCHUTZ: Prüfe ob Spiel bereits hochgeladen wurde oder wird
     # WICHTIG: Check + Markierung müssen atomar sein (mit DB-Lock)
+    #
+    # Gesperrt wird nur DERSELBE Upload (gleicher Fingerabdruck aus Ergebnis und Spielern)
+    # innerhalb von 5 Minuten — eine Korrektur mit geändertem Ergebnis muss sofort durch
+    # (bc-wedel 2026-12-06: Korrektur 57 s nach dem Erst-Upload). Bis dahin griff die Sperre
+    # nie: Game#data liefert eine Kopie, `data[...] = ` darauf war ein No-op (fallstricke.de.md).
+    fingerprint = cc_upload_fingerprint(table_monitor&.data&.dig("ba_results") || game.data["ba_results"], game)
     upload_allowed = false
     Game.transaction do
       # WITH LOCK verhindert Race Condition (pessimistic locking)
       game_locked = Game.lock.find(game.id)
-      
-      if game_locked.data["cc_uploaded_at"].present?
-        uploaded_at = Time.parse(game_locked.data["cc_uploaded_at"]) rescue nil
-        if uploaded_at && uploaded_at > 5.minutes.ago
-          Rails.logger.info "[CC-Upload] ⊘ Skipping game[#{game.id}] - already uploaded at #{uploaded_at.strftime('%H:%M:%S')}"
-          # Transaction wird abgebrochen, upload_allowed bleibt false
-        else
-          Rails.logger.info "[CC-Upload] Re-uploading game[#{game.id}] (previous upload: #{uploaded_at})"
-          upload_allowed = true
-        end
-      else
-        upload_allowed = true
+      marker = game_locked.data
+
+      uploaded_at = begin
+        Time.zone.parse(marker["cc_uploaded_at"].to_s)
+      rescue ArgumentError
+        nil
       end
-      
-      if upload_allowed
+      if uploaded_at && uploaded_at > 5.minutes.ago && marker["cc_upload_fingerprint"] == fingerprint
+        Rails.logger.info "[CC-Upload] ⊘ Skipping game[#{game.id}] - same result already uploaded at #{uploaded_at.strftime("%H:%M:%S")}"
+      else
+        Rails.logger.info "[CC-Upload] Re-uploading game[#{game.id}] (previous upload: #{uploaded_at})" if uploaded_at
+        upload_allowed = true
         # Markiere Spiel SOFORT als "wird hochgeladen" (Race Condition Protection)
-        game_locked.unprotected = true
-        game_locked.data["cc_uploaded_at"] = Time.current.iso8601
-        game_locked.data["cc_upload_in_progress"] = true
-        game_locked.data_will_change!
-        game_locked.save!
-        game_locked.unprotected = false
+        update_cc_upload_marker(game_locked, {
+          "cc_uploaded_at" => Time.current.iso8601,
+          "cc_upload_fingerprint" => fingerprint,
+          "cc_upload_in_progress" => true
+        })
         Rails.logger.debug "[CC-Upload] Marked game[#{game.id}] as upload in progress (locked)"
       end
     end
@@ -1140,12 +1142,7 @@ class Setting < ApplicationRecord
       Rails.logger.info "=" * 80
       
       # Markiere Spiel als erfolgreich hochgeladen (auch im Dry Run)
-      game.reload
-      game.unprotected = true
-      game.data.delete("cc_upload_in_progress")
-      game.data_will_change!
-      game.save!
-      game.unprotected = false
+      update_cc_upload_marker(game.reload, remove: %w[cc_upload_in_progress])
       clear_cc_upload_error(tournament, game)
       
       return { success: true, error: nil, skipped: false, dry_run: true }
@@ -1203,6 +1200,20 @@ class Setting < ApplicationRecord
       visitorbreak: visitorbreak.to_s
     }
 
+    # Ein schon vorhandener Eintrag dieses Spiels (Erst-Upload vor einer Korrektur) wird ERSETZT:
+    # createErgebnisSave legt sonst eine zweite Zeile an (bc-wedel 2026-12-06, Game 50017884 —
+    # einmal seitenverkehrt, einmal korrigiert). Die alten Einträge werden VOR dem Upload
+    # gesucht und erst NACH dessen Erfolg gelöscht — scheitert der Upload, bleibt der alte stehen.
+    sets_to_play = (table_monitor&.data || game.data["tmp_results"] || {})["sets_to_play"].to_i
+    old_cc_entries = if sets_to_play > 1
+      # Die Ergebnisliste zeigt keine Satznummer — die Sätze einer Partie sind nicht unterscheidbar
+      Rails.logger.info "[CC-Upload] ⓘ Mehrsatz-Partie game[#{game.id}]: vorhandene CC-Einträge werden nicht ersetzt"
+      []
+    else
+      find_cc_result_entries(region_cc, form_data, session_id,
+        group_name: cc_group_name, partie: partie_number, pass_ids: [sportler_one_id, sportler_two_id])
+    end
+
     # Sende POST-Request an createErgebnisSave.php
     url = region_cc.base_url + "/admin/einzel/meisterschaft/createErgebnisSave.php"
     uri = URI(url)
@@ -1227,17 +1238,13 @@ class Setting < ApplicationRecord
       Rails.logger.info "[CC-Upload] ✓ Successfully uploaded game[#{game.id}] (#{player1.name} vs #{player2.name}, #{game.gname}) to ClubCloud (Status: #{res.code})"
       
       # Markiere Spiel als erfolgreich hochgeladen (entferne "in_progress" Flag)
-      game.reload
-      game.unprotected = true
-      game.data.delete("cc_upload_in_progress")
-      game.data_will_change!
-      game.save!
-      game.unprotected = false
+      update_cc_upload_marker(game.reload, remove: %w[cc_upload_in_progress])
       
       # Lösche vorherige Fehler für dieses Spiel
       clear_cc_upload_error(tournament, game)
-      
-      return { success: true, error: nil, skipped: false }
+
+      replaced = delete_cc_result_entries(region_cc, old_cc_entries, session_id, game)
+      return { success: true, error: nil, skipped: false, replaced: replaced }
     else
       error_msg = "Upload fehlgeschlagen (HTTP #{res.code}: #{res.message})"
       Rails.logger.error "[CC-Upload] #{error_msg} for game[#{game.id}]"
@@ -1260,16 +1267,95 @@ class Setting < ApplicationRecord
   end
 
   # Löscht Upload-Marker bei Fehler (damit Retry möglich ist)
+  # Fingerabdruck eines Uploads: Ergebnis + Spieler. Gleich = derselbe Upload (Doppelauslösung),
+  # verschieden = Korrektur.
+  def self.cc_upload_fingerprint(ba_results, game)
+    ba = (ba_results || {}).slice("Partie", "SetNo", "Ergebnis1", "Ergebnis2", "Aufnahmen1", "Aufnahmen2",
+      "Höchstserie1", "Höchstserie2")
+    players = game.game_participations.order(:role).pluck(:role, :player_id)
+    Digest::SHA1.hexdigest([ba.sort, players].to_json)
+  end
+
+  # Upload-Markierung in game.data setzen/entfernen. Game#data liefert eine dekodierte KOPIE —
+  # `game.data[...] = ` oder `game.data.delete` darauf wirkt nicht; nur Neuzuweisung speichert.
+  def self.update_cc_upload_marker(game, set = {}, remove: [])
+    h = game.data.merge(set)
+    remove.each { |k| h.delete(k) }
+    game.unprotected = true
+    game.data = h
+    game.save!
+  ensure
+    game.unprotected = false if game
+  end
+
+  # Liest die Ergebnisliste des Turniers in der CC und liefert die Einträge DIESES Spiels:
+  # gleiche Gruppe, gleiche Partie, dieselben beiden Pass-Nummern (Reihenfolge egal — ein
+  # seitenverkehrter Erst-Upload soll ja gerade ersetzt werden).
+  # Fehler beim Lesen: leere Liste (dann bleibt es beim bisherigen Verhalten: nur anlegen).
+  def self.find_cc_result_entries(region_cc, form_data, session_id, group_name:, partie:, pass_ids:)
+    list_args = form_data.slice(:fedId, :branchId, :season, :catId, :meisterschaftsId, :teilnehmerId)
+      .merge(disciplinId: "*", meisterTypeId: "*")
+    # showErgebnisliste ist im PATH_MAP nicht als read-only markiert — armed nur für diesen Abruf
+    res, doc = region_cc.post_cc_with_formdata("showErgebnisliste", list_args, {session_id: session_id, armed: true})
+    unless res.is_a?(Net::HTTPSuccess) && doc
+      Rails.logger.warn "[CC-Upload] Ergebnisliste nicht lesbar (#{res&.code}) — vorhandene Einträge werden nicht ersetzt"
+      return []
+    end
+    cc_result_entries(doc, group_name: group_name, partie: partie, pass_ids: pass_ids)
+  rescue => e
+    Rails.logger.warn "[CC-Upload] Ergebnisliste nicht lesbar (#{e.message}) — vorhandene Einträge werden nicht ersetzt"
+    []
+  end
+
+  # Zeilen der CC-Ergebnisliste (showErgebnisliste.php), die zu Gruppe/Partie/Spielern passen.
+  # Spalten: Gruppe | Partie | Spieler 1 (Pass-Nr.) | Punkte | Spieler 2 (Pass-Nr.) | …; beide
+  # Spielernamen verlinken auf showErgebnis.php?…&partieId=<CC-interne ID>.
+  # Liefert [{partie_id:, params:}] — params sind genau die Felder, die der Lösch-Eimer der
+  # Detailseite an deleteErgebnis.php schickt.
+  def self.cc_result_entries(doc, group_name:, partie:, pass_ids:)
+    doc = Nokogiri::HTML(doc) if doc.is_a?(String)
+    wanted = pass_ids.map(&:to_s).sort
+    doc.css("tr").filter_map do |tr|
+      link = tr.css("> td a.cc_bluelink[href*='partieId=']").first
+      next unless link
+
+      cells = tr.css("> td")
+      next unless cells[0]&.text&.strip == group_name.to_s && cells[1]&.text&.strip == partie.to_s
+      next unless tr.text.scan(/Pass-Nr\.:[[:space:]]*(\d+)/).flatten.sort == wanted
+
+      query = link["href"].to_s.split("?", 2)[1].to_s
+      params = URI.decode_www_form(query).to_h.reject { |_k, v| v.blank? }
+      {partie_id: params["partieId"], params: params}
+    end.uniq { |e| e[:partie_id] }
+  end
+
+  # Löscht die übergebenen CC-Einträge (deleteErgebnis.php, wie der Eimer auf der Detailseite).
+  # Liefert die Zahl der gelöschten Einträge; was nicht gelöscht werden konnte, landet in
+  # tournament.data["cc_upload_errors"], damit die Dublette von Hand entfernt werden kann.
+  def self.delete_cc_result_entries(region_cc, entries, session_id, game)
+    entries.count do |entry|
+      res, = region_cc.post_cc_with_formdata("deleteErgebnis",
+        entry[:params].symbolize_keys.merge(referer: "/admin/einzel/meisterschaft/showErgebnis.php?"),
+        {session_id: session_id, armed: true})
+      ok = res.is_a?(Net::HTTPSuccess) || res.is_a?(Net::HTTPRedirection)
+      if ok
+        Rails.logger.info "[CC-Upload] ✓ alten CC-Eintrag partieId=#{entry[:partie_id]} für game[#{game.id}] gelöscht"
+      else
+        raise "HTTP #{res&.code}"
+      end
+      ok
+    rescue => e
+      msg = "Alter CC-Eintrag partieId=#{entry[:partie_id]} nicht gelöscht (#{e.message}) — Dublette bitte in der CC entfernen"
+      Rails.logger.warn "[CC-Upload] #{msg} for game[#{game.id}]"
+      log_cc_upload_error(game.tournament, game, msg)
+      false
+    end
+  end
+
   def self.clear_upload_marker(game)
     return unless game.present?
     
-    game.reload
-    game.unprotected = true
-    game.data.delete("cc_uploaded_at")
-    game.data.delete("cc_upload_in_progress")
-    game.data_will_change!
-    game.save!
-    game.unprotected = false
+    update_cc_upload_marker(game.reload, remove: %w[cc_uploaded_at cc_upload_fingerprint cc_upload_in_progress])
     Rails.logger.debug "[CC-Upload] Cleared upload marker for game[#{game.id}] (retry possible)"
   rescue StandardError => e
     Rails.logger.error "[CC-Upload] Failed to clear upload marker: #{e.message}"
