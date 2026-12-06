@@ -413,80 +413,102 @@ class TableMonitorReflex < ApplicationReflex
     Rails.logger.info "+++++++++++++++++>>> switch_players <<<++++++++++++++++++++++++++++++++++++++" if DEBUG
     morph :nothing
     @table_monitor = TableMonitor.find(element.andand.dataset[:id])
-    # Phase 38.3-05 D-18: if this TableMonitor is BK2-Kombi and the shootout button
-    # carried a bk2_first_set_mode, persist it into bk2_options before transitioning.
-    # Phase 38.4 I7: bk2_first_set_mode payload is bk2_kombi-only; bk_family? guard
-    # ensures init runs for all 5 BK-* disciplines.
-    if @table_monitor.data["free_game_form"] == "bk2_kombi"
-      bk2_mode = element.andand.dataset[:bk2_first_set_mode].to_s
-      if %w[direkter_zweikampf serienspiel].include?(bk2_mode)
-        @table_monitor.data["bk2_options"] ||= {}
-        @table_monitor.data["bk2_options"]["first_set_mode"] = bk2_mode
-        # Quick 260501-wfv: clear stale bk2_state seeded earlier in GameSetup so the
-        # subsequent initialize_bk2_state! call (line 375) actually re-seeds with the
-        # operator-picked first_set_mode. Safe at shootout transition — no play yet,
-        # only initial values (sets_won 0:0, all set_scores zero) would be lost.
-        @table_monitor.data.delete("bk2_state")
+    # Einmaliger Übergang match_shootout -> playing: ein zweiter Druck (träger Raspi,
+    # Doppelzustellung) darf nichts mehr ändern. Unter der Zeilensperre frisch gelesen,
+    # damit auch zwei gleichzeitig zugestellte Events nacheinander laufen; alle Änderungen
+    # (auch die sofort gespeicherten Rollen aus switch_players) in EINER Transaktion.
+    # Befund bc-wedel 2026-12-06, TM 50000021: der zweite Druck tauschte die Spieler zurück.
+    @table_monitor.with_lock do
+      unless @table_monitor.match_shootout?
+        Rails.logger.info "[switch_players_and_start_game] TM[#{@table_monitor.id}] ⊘ kein Ausstoßen mehr (#{@table_monitor.state}) – Doppeldruck ignoriert"
+        next
       end
+      # Phase 38.3-05 D-18: if this TableMonitor is BK2-Kombi and the shootout button
+      # carried a bk2_first_set_mode, persist it into bk2_options before transitioning.
+      # Phase 38.4 I7: bk2_first_set_mode payload is bk2_kombi-only; bk_family? guard
+      # ensures init runs for all 5 BK-* disciplines.
+      if @table_monitor.data["free_game_form"] == "bk2_kombi"
+        bk2_mode = element.andand.dataset[:bk2_first_set_mode].to_s
+        if %w[direkter_zweikampf serienspiel].include?(bk2_mode)
+          @table_monitor.data["bk2_options"] ||= {}
+          @table_monitor.data["bk2_options"]["first_set_mode"] = bk2_mode
+          # Quick 260501-wfv: clear stale bk2_state seeded earlier in GameSetup so the
+          # subsequent initialize_bk2_state! call (line 375) actually re-seeds with the
+          # operator-picked first_set_mode. Safe at shootout transition — no play yet,
+          # only initial values (sets_won 0:0, all set_scores zero) would be lost.
+          @table_monitor.data.delete("bk2_state")
+        end
+      end
+      @table_monitor.suppress_broadcast = true
+      # Phase 38.3-08 I6: initialize bk2_state from the just-written bk2_options BEFORE
+      # the AASM transition to playing. Without this, the playing-state scoreboard renders
+      # the GAP-05 "Spiel nicht initialisiert" fallback banner. Idempotent — safe no-op if
+      # bk2_state is already populated.
+      # Phase 38.4 I7: extended from bk2_kombi-only to all 5 BK-* disciplines.
+      if bk_family?
+        Bk2::AdvanceMatchState.initialize_bk2_state!(@table_monitor)
+      end
+      # @table_monitor.panel_state = 'input
+      @table_monitor.switch_players
+      @table_monitor.reset_timer!
+      # noinspection RubyResolve
+      @table_monitor.finish_shootout!
+      @table_monitor.panel_state = "pointer_mode"
+      @table_monitor.do_play
+      @table_monitor.suppress_broadcast = false
+      @table_monitor.save!
+      # morph dom_id(@table_monitor), render(@table_monitor)
     end
-    @table_monitor.suppress_broadcast = true
-    # Phase 38.3-08 I6: initialize bk2_state from the just-written bk2_options BEFORE
-    # the AASM transition to playing. Without this, the playing-state scoreboard renders
-    # the GAP-05 "Spiel nicht initialisiert" fallback banner. Idempotent — safe no-op if
-    # bk2_state is already populated.
-    # Phase 38.4 I7: extended from bk2_kombi-only to all 5 BK-* disciplines.
-    if bk_family?
-      Bk2::AdvanceMatchState.initialize_bk2_state!(@table_monitor)
-    end
-    # @table_monitor.panel_state = 'input
-    @table_monitor.switch_players
-    @table_monitor.reset_timer!
-    # noinspection RubyResolve
-    @table_monitor.finish_shootout!
-    @table_monitor.panel_state = "pointer_mode"
-    @table_monitor.do_play
-    @table_monitor.suppress_broadcast = false
-    @table_monitor.save!
-    # morph dom_id(@table_monitor), render(@table_monitor)
   end
 
   def start_game
     Rails.logger.info "+++++++++++++++++>>> start_game <<<++++++++++++++++++++++++++++++++++++++" if DEBUG
     morph :nothing
     @table_monitor = TableMonitor.find(element.andand.dataset[:id])
-    # Phase 38.3-05 D-18: if this TableMonitor is BK2-Kombi and the shootout button
-    # carried a bk2_first_set_mode, persist it into bk2_options before transitioning.
-    # Phase 38.4 I7: bk2_first_set_mode payload is bk2_kombi-only; bk_family? guard
-    # ensures init runs for all 5 BK-* disciplines.
-    if @table_monitor.data["free_game_form"] == "bk2_kombi"
-      bk2_mode = element.andand.dataset[:bk2_first_set_mode].to_s
-      if %w[direkter_zweikampf serienspiel].include?(bk2_mode)
-        @table_monitor.data["bk2_options"] ||= {}
-        @table_monitor.data["bk2_options"]["first_set_mode"] = bk2_mode
-        # Quick 260501-wfv: clear stale bk2_state seeded earlier in GameSetup so the
-        # subsequent initialize_bk2_state! call (line 411) actually re-seeds with the
-        # operator-picked first_set_mode. Safe at shootout transition — no play yet,
-        # only initial values (sets_won 0:0, all set_scores zero) would be lost.
-        @table_monitor.data.delete("bk2_state")
+    # Einmaliger Übergang match_shootout -> playing: ein zweiter Druck (träger Raspi,
+    # Doppelzustellung) darf nichts mehr ändern. Unter der Zeilensperre frisch gelesen,
+    # damit auch zwei gleichzeitig zugestellte Events nacheinander laufen; alle Änderungen
+    # (auch die sofort gespeicherten Rollen aus switch_players) in EINER Transaktion.
+    # Befund bc-wedel 2026-12-06, TM 50000021: der zweite Druck tauschte die Spieler zurück.
+    @table_monitor.with_lock do
+      unless @table_monitor.match_shootout?
+        Rails.logger.info "[start_game] TM[#{@table_monitor.id}] ⊘ kein Ausstoßen mehr (#{@table_monitor.state}) – Doppeldruck ignoriert"
+        next
       end
+      # Phase 38.3-05 D-18: if this TableMonitor is BK2-Kombi and the shootout button
+      # carried a bk2_first_set_mode, persist it into bk2_options before transitioning.
+      # Phase 38.4 I7: bk2_first_set_mode payload is bk2_kombi-only; bk_family? guard
+      # ensures init runs for all 5 BK-* disciplines.
+      if @table_monitor.data["free_game_form"] == "bk2_kombi"
+        bk2_mode = element.andand.dataset[:bk2_first_set_mode].to_s
+        if %w[direkter_zweikampf serienspiel].include?(bk2_mode)
+          @table_monitor.data["bk2_options"] ||= {}
+          @table_monitor.data["bk2_options"]["first_set_mode"] = bk2_mode
+          # Quick 260501-wfv: clear stale bk2_state seeded earlier in GameSetup so the
+          # subsequent initialize_bk2_state! call (line 411) actually re-seeds with the
+          # operator-picked first_set_mode. Safe at shootout transition — no play yet,
+          # only initial values (sets_won 0:0, all set_scores zero) would be lost.
+          @table_monitor.data.delete("bk2_state")
+        end
+      end
+      @table_monitor.suppress_broadcast = true
+      # Phase 38.3-08 I6: initialize bk2_state from the just-written bk2_options BEFORE
+      # the AASM transition to playing. Without this, the playing-state scoreboard renders
+      # the GAP-05 "Spiel nicht initialisiert" fallback banner. Idempotent — safe no-op if
+      # bk2_state is already populated.
+      # Phase 38.4 I7: extended from bk2_kombi-only to all 5 BK-* disciplines.
+      if bk_family?
+        Bk2::AdvanceMatchState.initialize_bk2_state!(@table_monitor)
+      end
+      @table_monitor.reset_timer!
+      # noinspection RubyResolve
+      @table_monitor.finish_shootout!
+      @table_monitor.panel_state = "pointer_mode"
+      @table_monitor.do_play
+      @table_monitor.suppress_broadcast = false
+      @table_monitor.save!
+      # morph dom_id(@table_monitor), render(@table_monitor)
     end
-    @table_monitor.suppress_broadcast = true
-    # Phase 38.3-08 I6: initialize bk2_state from the just-written bk2_options BEFORE
-    # the AASM transition to playing. Without this, the playing-state scoreboard renders
-    # the GAP-05 "Spiel nicht initialisiert" fallback banner. Idempotent — safe no-op if
-    # bk2_state is already populated.
-    # Phase 38.4 I7: extended from bk2_kombi-only to all 5 BK-* disciplines.
-    if bk_family?
-      Bk2::AdvanceMatchState.initialize_bk2_state!(@table_monitor)
-    end
-    @table_monitor.reset_timer!
-    # noinspection RubyResolve
-    @table_monitor.finish_shootout!
-    @table_monitor.panel_state = "pointer_mode"
-    @table_monitor.do_play
-    @table_monitor.suppress_broadcast = false
-    @table_monitor.save!
-    # morph dom_id(@table_monitor), render(@table_monitor)
   end
 
   def home
