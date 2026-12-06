@@ -1,0 +1,517 @@
+<!doctype html>
+<html lang="de">
+<head><title>Liga - Billard-Verband Westfalen e.V. (BVW)</title><link rel='stylesheet' href='ccstyle-cc_2.css' type='text/css' /><link rel='icon' href='favicon.ico' type='image/x-icon'><link rel='apple-touch-icon' href='apple-touch-icon.png'><link rel='shortcut icon' href='android-touch-icon.png' sizes='196x196'><meta charset='utf-8'><meta name='viewport' content='width=device-width, initial-scale=1.0'><meta name='keywords' content='' /><meta name='description' content='' /><meta name='robots' content='index, follow' /><meta name='msapplication-square150x150logo' content='/bilder/12/windows-touch-icon_150.png'><meta name='msapplication-square70x70logo' content='/bilder/12/windows-touch-icon_70.png'><style>button.cc-tm-post-link{appearance:none;background:none;border:0;padding:0;margin:0;font:inherit;cursor:pointer;text-align:inherit;width:auto;height:auto;min-width:0;max-width:none;white-space:normal;display:inline;vertical-align:baseline}button.cc-tm-post-link:focus-visible{outline:2px solid currentColor;outline-offset:2px}  
+ul.tabstrip li button.cc-tm-post-link {
+    display: block;
+    color: #262626;
+    text-align: center;
+    padding: 8px 10px;    
+    text-decoration: none;
+    font-size: 90%;
+}
+ul.tabstrip li button.cc-tm-post-link:hover {
+    margin:0;
+    background-color: #990000;
+    color: #EEEEEE;
+}
+button.cc-tm-post-link {
+    text-decoration:none;
+}
+#hambut ul li button.cc-tm-post-link {
+    color: #FFFFFF;
+    font-size:1.1em;
+    line-height: 2.2em;
+    padding: 0.9em 0.8em 0.9em 0.8em;
+    transition:background 0.2s;
+    -webkit-transition:background 0.2s;
+}
+#hambut ul li button.cc-tm-post-link:hover{
+    background: #950100;
+}
+#menubar ul li button.cc-tm-post-link.menubutton {
+    display:none;    
+}
+nav ul li button.cc-tm-post-link {
+    color: #FFFFFE;
+    font-size:0.85em;
+    line-height: 2.2em;
+    padding:0.56em 0.8em 0.56em 0.8em;
+    transition:background 0.2s;
+    -webkit-transition:background 0.2s;
+}
+nav ul li button.cc-tm-post-link:hover{
+    background: #FFFFFE;
+    color: #262626;
+}
+nav ul li button.cc-tm-post-link.active {
+}
+
+button.cc-tm-post-link.cc_bluelink { color: #0000FF; font-size: 1em; text-decoration: underline }
+button.cc-tm-post-link.cc_link_wbu { color: #FFFFFF; font-size: 1em; text-decoration: underline; font-weight: 700; }
+button.cc-tm-post-link.cc_white { color: #FFFFFF; font-size: 0.9em }
+button.cc-tm-post-link.cc_link { color: #FFFFFF; font-size: 0.8em; }
+button.cc-tm-post-link.cc_bluelinksmall { color: #0000FF; font-weight: normal; font-size: 0.8em; text-decoration: underline }
+button.cc-tm-post-link.cc_weisssbu { color: #FFFFFF; font-weight: normal; font-size: 0.9em; text-decoration: underline }
+footer ul li button.cc-tm-post-link {
+    color: #FFFFFF;
+    padding:0.56em 0.8em 0.56em 0.8em;
+    transition:background 0.2s;
+    -webkit-transition:background 0.2s;
+}
+footer ul li button.cc-tm-post-link:hover{
+    color:#950100;
+    background: #EEEEEE;
+}
+.dropdown-content button.cc-tm-post-link {
+    color: white;
+    padding: 0.8em 0.8em;
+    text-decoration: none;
+    display: block;
+    font-size: 1.2em;
+}
+.dropdown-content button.cc-tm-post-link:hover {background-color: rgba(0,0,0,0.8);}
+@media screen and (max-width:800px){
+    nav ul li button.cc-tm-post-link {
+        font-size:80%;
+    }
+}
+@media screen and (max-width:600px){
+}
+@media screen and (max-width:550px){
+    #menubar ul li button.cc-tm-post-link.menubutton {        
+        display: block;        
+    }
+}
+/* CCN is a 40px/48px menu. Legacy nav row heights must not constrain its items. */
+.ccn_navbar > .ccn_menu { overflow: visible; }
+.ccn_navbar > .ccn_menu > .ccn_item { height: auto; min-height: 40px; }
+.ccn_navbar .ccn_submenu > .ccn_subitem { display: block; float: none; height: auto; }
+.ccn_navbar .ccn_submenu_toggle { width: auto; }
+.ccn_navbar button.cc-tm-post-link.ccn_link {
+    display: flex; align-items: center; min-height: 40px; height: auto;
+    width: auto; padding: 0 12px; font-size: 14px; line-height: 1; white-space: nowrap;
+}
+.ccn_navbar button.cc-tm-post-link.ccn_sublink {
+    display: block; box-sizing: border-box; width: 100%; height: auto;
+    padding: 12px 16px; text-align: left; white-space: nowrap;
+    font-family: 'opensans', 'roboto', 'monserrat', Verdana;
+    font-size: 0.85em; line-height: 2.2em;
+}
+ul.tabstrip li > button.cc-tm-post-link {
+    font-family: 'opensans', 'roboto', 'monserrat', Verdana;
+}
+@media (max-width: 1200px) {
+    .ccn_navbar > .ccn_menu > .ccn_item { min-height: 48px; }
+    .ccn_navbar .ccn_submenu_toggle { width: 100%; }
+    .ccn_navbar button.cc-tm-post-link.ccn_link {
+        width: 100%; height: 48px; min-height: 48px; padding: 0 16px;
+        justify-content: space-between; border-bottom: 1px solid #333;
+        font-size: 15px; line-height: 1.2; text-align: left;
+    }
+    .ccn_navbar button.cc-tm-post-link.ccn_sublink {
+        min-height: 46px; display: flex; align-items: center;
+        padding: 0 16px 0 32px; border-bottom: 1px solid #333; font-size: 14px;
+    }
+}
+
+/* Keep POST navigation and PDF links in the same legacy typeface. */
+ul.tabstrip li > a, ul.tabstrip li > button.cc-tm-post-link {
+    font-family: Verdana, Helvetica;
+}
+</style><style id="cc-tm-nav-alignment">nav:not(.ccn_navbar)>ul>li{display:flex;align-items:center}nav:not(.ccn_navbar)>ul>li>a,nav:not(.ccn_navbar)>ul>li>button.cc-tm-post-link{display:flex;align-items:center;box-sizing:border-box;height:30px;line-height:normal;padding-top:0;padding-bottom:0}</style></head><body><form name='cc' method='post' accept-charset='UTF-8'><input type='hidden' name='l' value='346'><input type='hidden' name='st' value='177'><div class='multi_bg_example'><div class='higr'><style>
+* {box-sizing: border-box;}
+body {font-family: Verdana, sans-serif;}
+.mySlides {display: none;}
+img {vertical-align: middle;}
+/* Slideshow container */
+.slideshow-container {
+  max-width: 1280px;
+  position: relative;
+  margin: auto;
+}
+/* Caption text */
+.text {
+  color: #f2f2f2;
+  font-size: 15px;
+  padding: 8px 12px;
+  position: absolute;
+  bottom: 8px;
+  width: 100%;
+  text-align: center;
+}
+/* Number text (1/3 etc) */
+.numbertext {
+  color: #f2f2f2;
+  font-size: 12px;
+  padding: 8px 12px;
+  position: absolute;
+  top: 0;
+}
+/* The dots/bullets/indicators */
+.dot {
+  height: 15px;
+  width: 15px;
+  margin: 0 2px;
+  background-color: #bbb;
+  border-radius: 50%;
+  display: inline-block;
+  transition: background-color 0.6s ease;
+}
+.active {
+  background-color: #FFFFFF;
+}
+/* Fading animation */
+.fade {
+  animation-name: fade;
+  animation-duration: 4s;
+}
+@keyframes fade {
+  from {opacity: .4} 
+  to {opacity: 1}
+}
+/* On smaller screens, decrease text size */
+@media only screen and (max-width: 300px) {
+  .text {font-size: 11px}
+}
+</style><style>
+@keyframes fade {
+}
+/* On smaller screens, decrease text size */
+@media only screen and (max-width: 300px) {
+}
+</style>
+<header class='cc_header'><div class='slideshow-container'><div class='mySlides fade'><img src='bilder/12/1280_1.webp' style='width:100%' alt='' title=''></div><div class='mySlides fade'><img src='bilder/12/1280_2.webp' style='width:100%' alt='' title=''></div><div class='mySlides fade'><img src='bilder/12/1280_3.webp' style='width:100%' alt='' title=''></div><div class='mySlides fade'><img src='bilder/12/1280_4.webp' style='width:100%' alt='' title=''></div><div class='mySlides fade'><img src='bilder/12/1280_5.webp' style='width:100%' alt='' title=''></div></div></header><script>
+let slideIndex = 0;
+showSlides();
+function showSlides() {
+  let i;
+  let slides = document.getElementsByClassName("mySlides");  
+  for (i = 0; i < slides.length; i++) {
+    slides[i].style.display = "none";  
+  }
+  slideIndex++;
+  if (slideIndex > slides.length){
+    slideIndex = 1
+  }  
+  slides[slideIndex-1].style.display = "block";  
+  setTimeout(showSlides, 8000);
+}
+</script><style>
+body {
+  font-family: Arial, Helvetica, sans-serif;
+}
+.mobile-container {
+  max-width: 480px;
+  margin: auto;
+  background:#990000;
+  height: 2.3em;
+}
+.topnav {
+  overflow: hidden;
+  position: relative;
+  #background: rgb(255,255,255,0.5);
+  background-color: rgb( 149, 1, 0, 0.75 );
+}
+.topnav #myham {
+  display: none;
+  #background-color: rgb( 255, 255, 255, 0.75 );
+  background-color: rgb( 149, 1, 0, 0.75 );
+}
+.topnav a {
+  color: #FFFFFE;
+  padding: 0.55em 0.8em;
+  text-decoration: none;
+  font-size: 1em;
+  display: block;
+}
+.topnav a.navi {
+  padding: 1em;
+  font-size: 1.1em;
+}
+.topnav a.icon {
+  background-color: rgb( 149, 1, 0, 0 );
+  display: block;
+  position: absolute;
+  left: 0;
+  top: 0;
+}
+.topnav a.ccml {
+  background-color: rgb( 149, 1, 0, 0 );
+  display:block;
+  position: absolute;
+  padding: 0.25em 0.8em;
+  right: 8em;
+  top: 0;
+}
+.topnav a.ccfb {
+  background-color: rgb( 149, 1, 0, 0 );
+  display:block;
+  position:absolute;
+  padding: 0.25em 0.8em;
+  #left: 7em;
+  top: 0;
+  left: 80px;
+}
+.topnav a.cctw {
+  background:#990000;
+  display:block;
+  position: absolute;
+  padding: 0.25em 0.8em;
+  left: 11.5em;
+  top: 0;
+}
+.topnav a.ccin {
+  background:#990000;
+  display:block;
+  position: absolute;
+  padding: 0.25em 0.8em;
+  left: 15em;
+  top: 0;
+}
+.topnav a.cclogin {
+  background:#990000;
+  display: block;
+  position: absolute;
+  right: 0;
+  top: 0;
+}
+.topnav a:hover {
+  color: #262626;
+  background-color: rgb( 255, 255, 255, 0.5 );
+}
+.active {
+  color: #990000;
+  width: 1em;
+}
+</style><style>
+.topnav button.cc-tm-post-link {
+  color: #FFFFFE;
+  padding: 0.55em 0.8em;
+  text-decoration: none;
+  font-size: 1em;
+  display: block;
+}
+.topnav button.cc-tm-post-link.navi {
+  padding: 1em;
+  font-size: 1.1em;
+}
+.topnav button.cc-tm-post-link.icon {
+  background-color: rgb( 149, 1, 0, 0 );
+  display: block;
+  position: absolute;
+  left: 0;
+  top: 0;
+}
+.topnav button.cc-tm-post-link.ccml {
+  background-color: rgb( 149, 1, 0, 0 );
+  display:block;
+  position: absolute;
+  padding: 0.25em 0.8em;
+  right: 8em;
+  top: 0;
+}
+.topnav button.cc-tm-post-link.ccfb {
+  background-color: rgb( 149, 1, 0, 0 );
+  display:block;
+  position:absolute;
+  padding: 0.25em 0.8em;
+  #left: 7em;
+  top: 0;
+  left: 80px;
+}
+.topnav button.cc-tm-post-link.cctw {
+  background:#990000;
+  display:block;
+  position: absolute;
+  padding: 0.25em 0.8em;
+  left: 11.5em;
+  top: 0;
+}
+.topnav button.cc-tm-post-link.ccin {
+  background:#990000;
+  display:block;
+  position: absolute;
+  padding: 0.25em 0.8em;
+  left: 15em;
+  top: 0;
+}
+.topnav button.cc-tm-post-link.cclogin {
+  background:#990000;
+  display: block;
+  position: absolute;
+  right: 0;
+  top: 0;
+}
+.topnav button.cc-tm-post-link:hover {
+  color: #262626;
+  background-color: rgb( 255, 255, 255, 0.5 );
+}
+</style><script>
+function ham(){
+  var x = document.getElementById("myham");
+  if( x.style.display === "block" ){
+    x.style.display = "none";
+  }
+  else{
+    x.style.display = "block";
+  }
+}
+</script>
+<section id='hambut'><div class='mobile-container'><div class='topnav'><a href='javascript:void(0);' class='icon' onclick='ham()'><img src='bilder/hamburger.gif' title='Navigation' alt=''></a><span style='float:right;'><a class='cclogin' href='https://4b9d7286b0ea90e047e2d8695a8d5d2d.club-cloud.de' title='Anmeldung Billard-Verband Westfalen e.V. (BVW)' target='_blank'>Anmeldung</a></span><span style='float:left; margin-left:50px; height:26px; margin-top:3px'><img src='mylogo24.png' title='Billard-Verband Westfalen e.V. (BVW)' alt='' class='social'></span><a href='https://www.facebook.com/westfalenbillard/' title='Facebook-Seite Billard-Verband Westfalen e.V. (BVW)' target='_blank' class='ccfb'><img src='bilder/icfb.png' title='Facebook-Seite Billard-Verband Westfalen e.V. (BVW)' alt='' class='social'></a><div id='myham'><a href='/index.php' title='Nachrichten' class='navi'>Nachrichten</a><a href='/verband.php' title='Verband' class='navi'>Verband</a><button type="submit" form="cc-tm-post-1" class="navi cc-tm-post-link" title="Vereine">Vereine</button><a href='/location.php' title='Spiellokale' class='navi'>Spiellokale</a><button type="submit" form="cc-tm-post-2" class="navi cc-tm-post-link" title="Mannschaft">Mannschaft</button><a href='/sb_meisterschaft.php' title='Einzel' class='navi'>Einzel</a><a href='/kalender.php' title='Kalender' class='navi'>Kalender</a><a href='/downloads.php' title='Downloads' class='navi'>Downloads</a><a href='/kontakt.php' title='Kontakt' class='navi'>Kontakt</a><a href='/suche.php' title='Spieler-Suche' class='navi'>Spieler-Suche</a></div></div></div></section><nav><ul><li><a href='/index.php' title='Nachrichten'>Nachrichten</a></li><li><a href='/verband.php' title='Verband'>Verband</a></li><li><button type="submit" form="cc-tm-post-3" title="Vereine" class="cc-tm-post-link">Vereine</button></li><li><a href='/location.php' title='Spiellokale'>Spiellokale</a></li><li><button type="submit" form="cc-tm-post-4" title="Mannschaft" class="cc-tm-post-link">Mannschaft</button></li><li><a href='/sb_meisterschaft.php' title='Einzel'>Einzel</a></li><li><a href='/kalender.php' title='Kalender'>Kalender</a></li><li><a href='/downloads.php' title='Downloads'>Downloads</a></li><li><a href='/kontakt.php' title='Kontakt'>Kontakt</a></li><li><a href='/suche.php' title='Spieler-Suche'>Spieler-Suche</a></li><li style='float:right;'><a href='https://4b9d7286b0ea90e047e2d8695a8d5d2d.club-cloud.de' title='Anmeldung Billard-Verband Westfalen e.V. (BVW)' target='_blank'>Anmeldung</a></li><li>&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;</li><li><a href='https://www.facebook.com/westfalenbillard/' title='Facebook-Seite Billard-Verband Westfalen e.V. (BVW)' target='_blank'><img src='bilder/icfb.png' title='Facebook-Seite Billard-Verband Westfalen e.V. (BVW)' alt='' class='socialMedia'></a></li></ul></nav><main><section id='main'><article><section id='s_one'><h1>MANNSCHAFT</h1><table cellspacing='1' cellpadding='3' width='100%' class='silver'><input type='hidden' name='f' value='12'><tr class='odd'><td width='100%'><strong>Saison</strong><br><select size='1' name='s' data-cc-chooser='season' data-cc-fed='12' data-cc-branch='0' onChange='ccTmChooseSeason(this)'><option value='2026/2027' selected>2026/2027</option><option value='2025/2026'>2025/2026</option><option value='2024/2025'>2024/2025</option><option value='2023/2024'>2023/2024</option><option value='2022/2023'>2022/2023</option><option value='2021/2022'>2021/2022</option></select></td></tr><tr><td><hr></td></tr></table><ul class='tabstrip' width='100%'><li class='aktiverReiter'><button type="submit" form="cc-tm-post-5" class="cc_white cc-tm-post-link" title="Alle Sparten">Alle Sparten</button></li><li><button type="submit" form="cc-tm-post-6" class="cc_white cc-tm-post-link" title=" Pool"> Pool</button></li><li><button type="submit" form="cc-tm-post-7" class="cc_white cc-tm-post-link" title="Karambol">Karambol</button></li><li><button type="submit" form="cc-tm-post-8" class="cc_white cc-tm-post-link" title="Snooker">Snooker</button></li></ul><table cellspacing='0' cellpadding='5' width='100%' class='silver'><tr align='left'><th colspan='4' class='bb1'>Wettbewerb:  Pool -  Mannschaft</th></tr><tr><th class='bb1' align='left'>Liga</th><th class='bb1' align='center'>K&uuml;rzel</th><th class='bb1' align='center'>Staffeln</th><th class='bb1' align='center'>Teams</th></tr><tr class='odd_center'><td class='bb1' align='left'><button type="submit" form="cc-tm-post-9" class="cc_bluelink cc-tm-post-link" title=" Pool -  Mannschaft - 1. Bundesliga - Pool">1. Bundesliga - Pool</button></td><td class='bb1'>BLP</td><td class='bb1'>1</td><td class='bb1'>1</td></tr><tr class='odd_center'><td class='bb1' align='left'><button type="submit" form="cc-tm-post-10" class="cc_bluelink cc-tm-post-link" title=" Pool -  Mannschaft - 2. Bundesliga - Pool Nord">2. Bundesliga - Pool Nord</button></td><td class='bb1'>2.BLPN</td><td class='bb1'>1</td><td class='bb1'>3</td></tr><tr class='odd_center'><td class='bb1' align='left'><button type="submit" form="cc-tm-post-11" class="cc_bluelink cc-tm-post-link" title=" Pool -  Mannschaft - Regionalliga - Pool Nord">Regionalliga - Pool Nord</button></td><td class='bb1'>RLPN</td><td class='bb1'>1</td><td class='bb1'>5</td></tr><tr class='odd_center'><td class='bb1' align='left'><button type="submit" form="cc-tm-post-12" class="cc_bluelink cc-tm-post-link" title=" Pool -  Mannschaft - Regionalliga - Pool West">Regionalliga - Pool West</button></td><td class='bb1'>RLPW</td><td class='bb1'>1</td><td class='bb1'>1</td></tr><tr class='odd_center'><td class='bb1' align='left'><button type="submit" form="cc-tm-post-13" class="cc_bluelink cc-tm-post-link" title=" Pool -  Mannschaft - BVW Oberliga">BVW Oberliga</button></td><td class='bb1'>OLP</td><td class='bb1'>1</td><td class='bb1'>11</td></tr><tr class='odd_center'><td class='bb1' align='left'><button type="submit" form="cc-tm-post-14" class="cc_bluelink cc-tm-post-link" title=" Pool -  Mannschaft - Nordwest Verbandsliga">Nordwest Verbandsliga</button></td><td class='bb1'>NW VL</td><td class='bb1'>1</td><td class='bb1'>10</td></tr><tr class='odd_center'><td class='bb1' align='left'><button type="submit" form="cc-tm-post-15" class="cc_bluelink cc-tm-post-link" title=" Pool -  Mannschaft - Nordwest Landesliga">Nordwest Landesliga</button></td><td class='bb1'>NW LL</td><td class='bb1'>1</td><td class='bb1'>10</td></tr><tr class='odd_center'><td class='bb1' align='left'><button type="submit" form="cc-tm-post-16" class="cc_bluelink cc-tm-post-link" title=" Pool -  Mannschaft - Nordwest Bezirksliga">Nordwest Bezirksliga</button></td><td class='bb1'>NW BL</td><td class='bb1'>2</td><td class='bb1'>20</td></tr><tr class='odd_center'><td class='bb1' align='left'><button type="submit" form="cc-tm-post-17" class="cc_bluelink cc-tm-post-link" title=" Pool -  Mannschaft - Nordwest Kreisliga">Nordwest Kreisliga</button></td><td class='bb1'>NW KL</td><td class='bb1'>2</td><td class='bb1'>21</td></tr><tr class='odd_center'><td class='bb1' align='left'><button type="submit" form="cc-tm-post-18" class="cc_bluelink cc-tm-post-link" title=" Pool -  Mannschaft - Nordost Verbandsliga">Nordost Verbandsliga</button></td><td class='bb1'>NO VL</td><td class='bb1'>1</td><td class='bb1'>11</td></tr><tr class='odd_center'><td class='bb1' align='left'><button type="submit" form="cc-tm-post-19" class="cc_bluelink cc-tm-post-link" title=" Pool -  Mannschaft - Nordost Landesliga 1">Nordost Landesliga 1</button></td><td class='bb1'>NO LL1</td><td class='bb1'>1</td><td class='bb1'>10</td></tr><tr class='odd_center'><td class='bb1' align='left'><button type="submit" form="cc-tm-post-20" class="cc_bluelink cc-tm-post-link" title=" Pool -  Mannschaft - Nordost Landesliga 2">Nordost Landesliga 2</button></td><td class='bb1'>NO LL2</td><td class='bb1'>1</td><td class='bb1'>9</td></tr><tr class='odd_center'><td class='bb1' align='left'><button type="submit" form="cc-tm-post-21" class="cc_bluelink cc-tm-post-link" title=" Pool -  Mannschaft - Nordost Bezirksliga 1">Nordost Bezirksliga 1</button></td><td class='bb1'>NO BL1</td><td class='bb1'>1</td><td class='bb1'>10</td></tr><tr class='odd_center'><td class='bb1' align='left'><button type="submit" form="cc-tm-post-22" class="cc_bluelink cc-tm-post-link" title=" Pool -  Mannschaft - Nordost Bezirksliga 2">Nordost Bezirksliga 2</button></td><td class='bb1'>NO BL2</td><td class='bb1'>1</td><td class='bb1'>9</td></tr><tr class='odd_center'><td class='bb1' align='left'><button type="submit" form="cc-tm-post-23" class="cc_bluelink cc-tm-post-link" title=" Pool -  Mannschaft - Nordost Kreisliga 1">Nordost Kreisliga 1</button></td><td class='bb1'>NO KL1</td><td class='bb1'>2</td><td class='bb1'>21</td></tr><tr class='sum'><td colspan='2' align='right'></td><td><strong>18</strong></td><td><strong>152</strong></td></tr><tr><td colspan='4'>&nbsp;</td></tr><tr align='left'><th colspan='4' class='bb1'>Wettbewerb: Karambol -  Kleines Billard - Dreiband</th></tr><tr><th class='bb1' align='left'>Liga</th><th class='bb1' align='center'>K&uuml;rzel</th><th class='bb1' align='center'>Staffeln</th><th class='bb1' align='center'>Teams</th></tr><tr class='odd_center'><td class='bb1' align='left'><button type="submit" form="cc-tm-post-24" class="cc_bluelink cc-tm-post-link" title="Karambol -  Kleines Billard - Dreiband - BVW Oberliga">BVW Oberliga</button></td><td class='bb1'>OLDB</td><td class='bb1'>1</td><td class='bb1'>7</td></tr><tr class='odd_center'><td class='bb1' align='left'><button type="submit" form="cc-tm-post-25" class="cc_bluelink cc-tm-post-link" title="Karambol -  Kleines Billard - Dreiband - BVW Verbandsliga ">BVW Verbandsliga </button></td><td class='bb1'>VLDB</td><td class='bb1'>1</td><td class='bb1'>7</td></tr><tr class='odd_center'><td class='bb1' align='left'><button type="submit" form="cc-tm-post-26" class="cc_bluelink cc-tm-post-link" title="Karambol -  Kleines Billard - Dreiband - BVW Landesliga">BVW Landesliga</button></td><td class='bb1'>LLDB</td><td class='bb1'>2</td><td class='bb1'>14</td></tr><tr class='odd_center'><td class='bb1' align='left'><button type="submit" form="cc-tm-post-27" class="cc_bluelink cc-tm-post-link" title="Karambol -  Kleines Billard - Dreiband - Bezirksliga">Bezirksliga</button></td><td class='bb1'>BLDB</td><td class='bb1'>2</td><td class='bb1'>12</td></tr><tr class='odd_center'><td class='bb1' align='left'><button type="submit" form="cc-tm-post-28" class="cc_bluelink cc-tm-post-link" title="Karambol -  Kleines Billard - Dreiband - Bezirksklasse">Bezirksklasse</button></td><td class='bb1'>BKDB</td><td class='bb1'>2</td><td class='bb1'>14</td></tr><tr class='even_center'><td class='bb1' align='left'><button type="submit" form="cc-tm-post-29" class="cc_bluelink cc-tm-post-link" title="Karambol -  Kleines Billard - Dreiband - Kreisliga">Kreisliga</button></td><td class='bb1'>KLDB</td><td class='bb1'>2</td><td class='bb1'>14</td></tr><tr class='odd_center'><td class='bb1' align='left'><button type="submit" form="cc-tm-post-30" class="cc_bluelink cc-tm-post-link" title="Karambol -  Kleines Billard - Dreiband - Kreisklasse">Kreisklasse</button></td><td class='bb1'>KKDB</td><td class='bb1'>2</td><td class='bb1'>13</td></tr><tr class='sum'><td colspan='2' align='right'></td><td><strong>12</strong></td><td><strong>81</strong></td></tr><tr><td colspan='4'>&nbsp;</td></tr><tr align='left'><th colspan='4' class='bb1'>Wettbewerb: Karambol -  Kleines Billard - Mehrkampf</th></tr><tr><th class='bb1' align='left'>Liga</th><th class='bb1' align='center'>K&uuml;rzel</th><th class='bb1' align='center'>Staffeln</th><th class='bb1' align='center'>Teams</th></tr><tr class='odd_center'><td class='bb1' align='left'><button type="submit" form="cc-tm-post-31" class="cc_bluelink cc-tm-post-link" title="Karambol -  Kleines Billard - Mehrkampf - BVW Oberliga Mehrkampf">BVW Oberliga Mehrkampf</button></td><td class='bb1'>OLMK</td><td class='bb1'>1</td><td class='bb1'>6</td></tr><tr class='odd_center'><td class='bb1' align='left'><button type="submit" form="cc-tm-post-32" class="cc_bluelink cc-tm-post-link" title="Karambol -  Kleines Billard - Mehrkampf - BVW Verbandsliga Zweikampf">BVW Verbandsliga Zweikampf</button></td><td class='bb1'>VL2K</td><td class='bb1'>1</td><td class='bb1'>8</td></tr><tr class='odd_center'><td class='bb1' align='left'><button type="submit" form="cc-tm-post-33" class="cc_bluelink cc-tm-post-link" title="Karambol -  Kleines Billard - Mehrkampf - BVW Landesliga Freie Partie">BVW Landesliga Freie Partie</button></td><td class='bb1'>LLFP</td><td class='bb1'>1</td><td class='bb1'>7</td></tr><tr class='odd_center'><td class='bb1' align='left'><button type="submit" form="cc-tm-post-34" class="cc_bluelink cc-tm-post-link" title="Karambol -  Kleines Billard - Mehrkampf - BVW Bezirksliga Freie Partie">BVW Bezirksliga Freie Partie</button></td><td class='bb1'>BLFP</td><td class='bb1'>1</td><td class='bb1'>7</td></tr><tr class='odd_center'><td class='bb1' align='left'><button type="submit" form="cc-tm-post-35" class="cc_bluelink cc-tm-post-link" title="Karambol -  Kleines Billard - Mehrkampf - BVW Bezirksklasse Freie Partie">BVW Bezirksklasse Freie Partie</button></td><td class='bb1'>BKFP</td><td class='bb1'>1</td><td class='bb1'>7</td></tr><tr class='odd_center'><td class='bb1' align='left'><button type="submit" form="cc-tm-post-36" class="cc_bluelink cc-tm-post-link" title="Karambol -  Kleines Billard - Mehrkampf - BVW Kreisliga Freie Partie">BVW Kreisliga Freie Partie</button></td><td class='bb1'>KLFP</td><td class='bb1'>1</td><td class='bb1'>7</td></tr><tr class='odd_center'><td class='bb1' align='left'><button type="submit" form="cc-tm-post-37" class="cc_bluelink cc-tm-post-link" title="Karambol -  Kleines Billard - Mehrkampf - BVW Kreisklasse Freie Partie">BVW Kreisklasse Freie Partie</button></td><td class='bb1'>KKFP</td><td class='bb1'>1</td><td class='bb1'>7</td></tr><tr class='sum'><td colspan='2' align='right'></td><td><strong>7</strong></td><td><strong>49</strong></td></tr><tr><td colspan='4'>&nbsp;</td></tr><tr align='left'><th colspan='4' class='bb1'>Wettbewerb: Karambol - Großes Billard - Dreiband</th></tr><tr><th class='bb1' align='left'>Liga</th><th class='bb1' align='center'>K&uuml;rzel</th><th class='bb1' align='center'>Staffeln</th><th class='bb1' align='center'>Teams</th></tr><tr class='odd_center'><td class='bb1' align='left'><button type="submit" form="cc-tm-post-38" class="cc_bluelink cc-tm-post-link" title="Karambol - Großes Billard - Dreiband - 1. Bundesliga - Dreiband">1. Bundesliga - Dreiband</button></td><td class='bb1'>BL3B</td><td class='bb1'>1</td><td class='bb1'>3</td></tr><tr class='odd_center'><td class='bb1' align='left'><button type="submit" form="cc-tm-post-39" class="cc_bluelink cc-tm-post-link" title="Karambol - Großes Billard - Dreiband - 2. Bundesliga - Dreiband Nord">2. Bundesliga - Dreiband Nord</button></td><td class='bb1'>2.BL3BN</td><td class='bb1'>1</td><td class='bb1'>3</td></tr><tr class='odd_center'><td class='bb1' align='left'><button type="submit" form="cc-tm-post-40" class="cc_bluelink cc-tm-post-link" title="Karambol - Großes Billard - Dreiband - BVW Oberliga Dreiband">BVW Oberliga Dreiband</button></td><td class='bb1'>OL3BMB</td><td class='bb1'>1</td><td class='bb1'>8</td></tr><tr class='odd_center'><td class='bb1' align='left'><button type="submit" form="cc-tm-post-41" class="cc_bluelink cc-tm-post-link" title="Karambol - Großes Billard - Dreiband - BVW Verbandsliga Dreiband">BVW Verbandsliga Dreiband</button></td><td class='bb1'>VL3BMB</td><td class='bb1'>2</td><td class='bb1'>14</td></tr><tr class='odd_center'><td class='bb1' align='left'><button type="submit" form="cc-tm-post-42" class="cc_bluelink cc-tm-post-link" title="Karambol - Großes Billard - Dreiband - BVW Landesliga Dreiband">BVW Landesliga Dreiband</button></td><td class='bb1'>LL3BMB</td><td class='bb1'>2</td><td class='bb1'>15</td></tr><tr class='sum'><td colspan='2' align='right'></td><td><strong>7</strong></td><td><strong>43</strong></td></tr><tr><td colspan='4'>&nbsp;</td></tr><tr align='left'><th colspan='4' class='bb1'>Wettbewerb: Karambol - Großes Billard - Mehrkampf</th></tr><tr><th class='bb1' align='left'>Liga</th><th class='bb1' align='center'>K&uuml;rzel</th><th class='bb1' align='center'>Staffeln</th><th class='bb1' align='center'>Teams</th></tr><tr class='odd_center'><td class='bb1' align='left'><button type="submit" form="cc-tm-post-43" class="cc_bluelink cc-tm-post-link" title="Karambol - Großes Billard - Mehrkampf - NRW-Liga Mehrkampf Gruppe A">NRW-Liga Mehrkampf Gruppe A</button></td><td class='bb1'>NRW-MK-A</td><td class='bb1'>1</td><td class='bb1'>3</td></tr><tr class='odd_center'><td class='bb1' align='left'><button type="submit" form="cc-tm-post-44" class="cc_bluelink cc-tm-post-link" title="Karambol - Großes Billard - Mehrkampf - NRW-Liga Mehrkampf Gruppe B">NRW-Liga Mehrkampf Gruppe B</button></td><td class='bb1'>NRW-MK-B</td><td class='bb1'>1</td><td class='bb1'>3</td></tr><tr class='sum'><td colspan='2' align='right'></td><td><strong>2</strong></td><td><strong>6</strong></td></tr><tr><td colspan='4'>&nbsp;</td></tr><tr align='left'><th colspan='4' class='bb1'>Wettbewerb: Karambol - Kegel</th></tr><tr><th class='bb1' align='left'>Liga</th><th class='bb1' align='center'>K&uuml;rzel</th><th class='bb1' align='center'>Staffeln</th><th class='bb1' align='center'>Teams</th></tr><tr class='odd_center'><td class='bb1' align='left'><button type="submit" form="cc-tm-post-45" class="cc_bluelink cc-tm-post-link" title="Karambol - Kegel - Biathlon">Biathlon</button></td><td class='bb1'>Biathlon</td><td class='bb1'>1</td><td class='bb1'>5</td></tr><tr class='sum'><td colspan='2' align='right'></td><td><strong>1</strong></td><td><strong>5</strong></td></tr><tr><td colspan='4'>&nbsp;</td></tr><tr align='left'><th colspan='4' class='bb1'>Wettbewerb: Snooker -  Mannschaft</th></tr><tr><th class='bb1' align='left'>Liga</th><th class='bb1' align='center'>K&uuml;rzel</th><th class='bb1' align='center'>Staffeln</th><th class='bb1' align='center'>Teams</th></tr><tr class='odd_center'><td class='bb1' align='left'><button type="submit" form="cc-tm-post-46" class="cc_bluelink cc-tm-post-link" title="Snooker -  Mannschaft - 1. Bundesliga - Snooker">1. Bundesliga - Snooker</button></td><td class='bb1'>1.BLS</td><td class='bb1'>1</td><td class='bb1'>1</td></tr><tr class='sum'><td colspan='2' align='right'></td><td><strong>1</strong></td><td><strong>1</strong></td></tr><tr><td colspan='4'>&nbsp;</td></tr></table></section></article><aside><section id='s_one'><h2 id='jumpy'>SPIELPLAN - SAISON 2026/2027</h2><table cellspacing='1' cellpadding='5' width='100%' class='silver'><tr><td>Verband</td><td class='white' width='100%'><b>Billard-Verband Westfalen e.V.</b></td></tr><tr><td>Wettbewerb</td><td class='white'>Karambol:  Kleines Billard - Dreiband</td></tr><tr><td>Liga</td><td class='white'><b>Kreisliga</b></td></tr><tr><td>Staffel</td><td><ul class='tabstrip' width='100%'><li class='aktiverReiter'><button type="submit" form="cc-tm-post-47" class="cc_white cc-tm-post-link" title="A">A</button></li><li><button type="submit" form="cc-tm-post-48" class="cc_white cc-tm-post-link" title="B">B</button></li></ul></td></tr><tr><td>Tabelle</td><td class='white'><select size='1' name='grpid' onChange='refreshPage()'><option value='*'>Gesamttabelle</option><option value='Hinrunde'>Hinrunde</option><option value='Rückrunde'>Rückrunde</option></select></td></tr></table><table cellspacing='0' cellpadding='0' class='silver' width='100%'><tr><td><table cellspacing='0' cellpadding='8' class='silver' align='center'><tr height='50' class='even'><td colspan='' align='center'><i>Keine Tabelle verf&uuml;gbar</i></td></tr></table></td></tr></table><ul class='tabstrip'><li class='aktiverReiter'><button type="submit" form="cc-tm-post-49" class="cc_white cc-tm-post-link" title="Spielplan">Spielplan</button></li><li><button type="submit" form="cc-tm-post-50" class="cc_white cc-tm-post-link" title="Rangliste aufrufen">Rangliste</button></li><li><a href='tmplapri.php?p=12-0-2026/2027-346-177' title='PDF-Plan aufrufen' class='cc_white' target='_blank'>PDF-Plan</a></li></ul><table cellspacing='0' cellpadding='5' width='100%' class='silver'><tr><th class='bb1' colspan='8' align='left'>Hinrunde</th></tr><tr><th class='bb1' colspan='1' align='center' title='ST = Spieltag'>ST</th><th class='bb1' align='center'>TERMIN</th><th class='bb1' align='right'>HEIM</th><th class='bb1' colspan='3'></th><th class='bb1' align='left'>GAST</th><th class='bb1'></th></tr><tr class='odd_center'><td class='bb1'>1</td><td class='bb1'>24.01.2027<br>15:00 Uhr</td><td align='right' class='bb1' width='35%'>BCC Witten 4</td><td class='bb1'><img src='images/wappen/1296.gif' alt='' title='Wappen BCC Witten 4' class='clogo' oncontextmenu='return false;' ontouchstart='return false;'></td><td class='bb1'>:</td><td class='bb1'><img src='images/wappen/1299.gif' alt='' title='Wappen Bfr. Castrop-Schwerin 2' class='clogo' oncontextmenu='return false;' ontouchstart='return false;'></td><td align='left' class='bb1' width='35%'>Bfr. Castrop-Schwerin 2</td><td class='bb1'><button type="submit" form="cc-tm-post-51" class="cc_bluelink cc-tm-post-link" title="Spielbericht anzeigen"><img src='bilder/i60.png' class='ampel' style='min-width:14px;min-height:14px;' title='Info anzeigen' alt='Info'></button></td></tr><tr class='odd_center'><td class='bb1'>1</td><td class='bb1'>23.01.2027<br>15:00 Uhr</td><td align='right' class='bb1' width='35%'>BC Elfenb. Recklinghausen 1</td><td class='bb1'><img src='images/wappen/1263.gif' alt='' title='Wappen BC Elfenb. Recklinghausen 1' class='clogo' oncontextmenu='return false;' ontouchstart='return false;'></td><td class='bb1'>:</td><td class='bb1'><img src='images/wappen/1280.gif' alt='' title='Wappen BC Nordstern 2' class='clogo' oncontextmenu='return false;' ontouchstart='return false;'></td><td align='left' class='bb1' width='35%'>BC Nordstern 2</td><td class='bb1'><button type="submit" form="cc-tm-post-52" class="cc_bluelink cc-tm-post-link" title="Spielbericht anzeigen"><img src='bilder/i60.png' class='ampel' style='min-width:14px;min-height:14px;' title='Info anzeigen' alt='Info'></button></td></tr><tr class='odd_center'><td class='bb1'>1</td><td class='bb1'>22.01.2027<br>18:00 Uhr</td><td align='right' class='bb1' width='35%'>BC Stadtlohn 3</td><td class='bb1'><img src='images/wappen/1290.gif' alt='' title='Wappen BC Stadtlohn 3' class='clogo' oncontextmenu='return false;' ontouchstart='return false;'></td><td class='bb1'>:</td><td class='bb1'><img src='images/wappen/1271.gif' alt='' title='Wappen BC GT Buer 2' class='clogo' oncontextmenu='return false;' ontouchstart='return false;'></td><td align='left' class='bb1' width='35%'>BC GT Buer 2</td><td class='bb1'><button type="submit" form="cc-tm-post-53" class="cc_bluelink cc-tm-post-link" title="Spielbericht anzeigen"><img src='bilder/i60.png' class='ampel' style='min-width:14px;min-height:14px;' title='Info anzeigen' alt='Info'></button></td></tr><tr class='even_center'><td class='bb1'>2</td><td class='bb1'>30.01.2027<br>15:00 Uhr</td><td align='right' class='bb1' width='35%'>BC Nordstern 2</td><td class='bb1'><img src='images/wappen/1280.gif' alt='' title='Wappen BC Nordstern 2' class='clogo' oncontextmenu='return false;' ontouchstart='return false;'></td><td class='bb1'>:</td><td class='bb1'><img src='images/wappen/1296.gif' alt='' title='Wappen BCC Witten 4' class='clogo' oncontextmenu='return false;' ontouchstart='return false;'></td><td align='left' class='bb1' width='35%'>BCC Witten 4</td><td class='bb1'><button type="submit" form="cc-tm-post-54" class="cc_bluelink cc-tm-post-link" title="Spielbericht anzeigen"><img src='bilder/i60.png' class='ampel' style='min-width:14px;min-height:14px;' title='Info anzeigen' alt='Info'></button></td></tr><tr class='even_center'><td class='bb1'>2</td><td class='bb1'>29.01.2027<br>18:00 Uhr</td><td align='right' class='bb1' width='35%'>BC GT Buer 2</td><td class='bb1'><img src='images/wappen/1271.gif' alt='' title='Wappen BC GT Buer 2' class='clogo' oncontextmenu='return false;' ontouchstart='return false;'></td><td class='bb1'>:</td><td class='bb1'><img src='images/wappen/1263.gif' alt='' title='Wappen BC Elfenb. Recklinghausen 1' class='clogo' oncontextmenu='return false;' ontouchstart='return false;'></td><td align='left' class='bb1' width='35%'>BC Elfenb. Recklinghausen 1</td><td class='bb1'><button type="submit" form="cc-tm-post-55" class="cc_bluelink cc-tm-post-link" title="Spielbericht anzeigen"><img src='bilder/i60.png' class='ampel' style='min-width:14px;min-height:14px;' title='Info anzeigen' alt='Info'></button></td></tr><tr class='even_center'><td class='bb1'>2</td><td class='bb1'>30.01.2027<br>15:00 Uhr</td><td align='right' class='bb1' width='35%'>BC Stadtlohn 3</td><td class='bb1'><img src='images/wappen/1290.gif' alt='' title='Wappen BC Stadtlohn 3' class='clogo' oncontextmenu='return false;' ontouchstart='return false;'></td><td class='bb1'>:</td><td class='bb1'><img src='images/wappen/3174.gif' alt='' title='Wappen Billard Center Weywiesen 4 (zurückgezogen)' class='clogo' oncontextmenu='return false;' ontouchstart='return false;'></td><td align='left' class='bb1' width='35%'>Billard Center Weywiesen 4 (zurückgezogen)</td><td class='bb1'><button type="submit" form="cc-tm-post-56" class="cc_bluelink cc-tm-post-link" title="Spielbericht anzeigen"><img src='bilder/i60.png' class='ampel' style='min-width:14px;min-height:14px;' title='Info anzeigen' alt='Info'></button></td></tr><tr class='odd_center'><td class='bb1'>3</td><td class='bb1'>12.02.2027<br>18:00 Uhr</td><td align='right' class='bb1' width='35%'>BCC Witten 4</td><td class='bb1'><img src='images/wappen/1296.gif' alt='' title='Wappen BCC Witten 4' class='clogo' oncontextmenu='return false;' ontouchstart='return false;'></td><td class='bb1'>:</td><td class='bb1'><img src='images/wappen/1271.gif' alt='' title='Wappen BC GT Buer 2' class='clogo' oncontextmenu='return false;' ontouchstart='return false;'></td><td align='left' class='bb1' width='35%'>BC GT Buer 2</td><td class='bb1'><button type="submit" form="cc-tm-post-57" class="cc_bluelink cc-tm-post-link" title="Spielbericht anzeigen"><img src='bilder/i60.png' class='ampel' style='min-width:14px;min-height:14px;' title='Info anzeigen' alt='Info'></button></td></tr><tr class='odd_center'><td class='bb1'>3</td><td class='bb1'>13.02.2027<br>15:00 Uhr</td><td align='right' class='bb1' width='35%'>BC Elfenb. Recklinghausen 1</td><td class='bb1'><img src='images/wappen/1263.gif' alt='' title='Wappen BC Elfenb. Recklinghausen 1' class='clogo' oncontextmenu='return false;' ontouchstart='return false;'></td><td class='bb1'>:</td><td class='bb1'><img src='images/wappen/3174.gif' alt='' title='Wappen Billard Center Weywiesen 4 (zurückgezogen)' class='clogo' oncontextmenu='return false;' ontouchstart='return false;'></td><td align='left' class='bb1' width='35%'>Billard Center Weywiesen 4 (zurückgezogen)</td><td class='bb1'><button type="submit" form="cc-tm-post-58" class="cc_bluelink cc-tm-post-link" title="Spielbericht anzeigen"><img src='bilder/i60.png' class='ampel' style='min-width:14px;min-height:14px;' title='Info anzeigen' alt='Info'></button></td></tr><tr class='odd_center'><td class='bb1'>3</td><td class='bb1'>13.02.2027<br>15:00 Uhr</td><td align='right' class='bb1' width='35%'>BC Nordstern 2</td><td class='bb1'><img src='images/wappen/1280.gif' alt='' title='Wappen BC Nordstern 2' class='clogo' oncontextmenu='return false;' ontouchstart='return false;'></td><td class='bb1'>:</td><td class='bb1'><img src='images/wappen/1299.gif' alt='' title='Wappen Bfr. Castrop-Schwerin 2' class='clogo' oncontextmenu='return false;' ontouchstart='return false;'></td><td align='left' class='bb1' width='35%'>Bfr. Castrop-Schwerin 2</td><td class='bb1'><button type="submit" form="cc-tm-post-59" class="cc_bluelink cc-tm-post-link" title="Spielbericht anzeigen"><img src='bilder/i60.png' class='ampel' style='min-width:14px;min-height:14px;' title='Info anzeigen' alt='Info'></button></td></tr><tr class='even_center'><td class='bb1'>4</td><td class='bb1'>26.02.2027<br>18:00 Uhr</td><td align='right' class='bb1' width='35%'>Billard Center Weywiesen 4 (zurückgezogen)</td><td class='bb1'><img src='images/wappen/3174.gif' alt='' title='Wappen Billard Center Weywiesen 4 (zurückgezogen)' class='clogo' oncontextmenu='return false;' ontouchstart='return false;'></td><td class='bb1'>:</td><td class='bb1'><img src='images/wappen/1296.gif' alt='' title='Wappen BCC Witten 4' class='clogo' oncontextmenu='return false;' ontouchstart='return false;'></td><td align='left' class='bb1' width='35%'>BCC Witten 4</td><td class='bb1'><button type="submit" form="cc-tm-post-60" class="cc_bluelink cc-tm-post-link" title="Spielbericht anzeigen"><img src='bilder/i60.png' class='ampel' style='min-width:14px;min-height:14px;' title='Info anzeigen' alt='Info'></button></td></tr><tr class='even_center'><td class='bb1'>4</td><td class='bb1'>19.02.2027<br>18:00 Uhr</td><td align='right' class='bb1' width='35%'>Bfr. Castrop-Schwerin 2</td><td class='bb1'><img src='images/wappen/1299.gif' alt='' title='Wappen Bfr. Castrop-Schwerin 2' class='clogo' oncontextmenu='return false;' ontouchstart='return false;'></td><td class='bb1'>:</td><td class='bb1'><img src='images/wappen/1290.gif' alt='' title='Wappen BC Stadtlohn 3' class='clogo' oncontextmenu='return false;' ontouchstart='return false;'></td><td align='left' class='bb1' width='35%'>BC Stadtlohn 3</td><td class='bb1'><button type="submit" form="cc-tm-post-61" class="cc_bluelink cc-tm-post-link" title="Spielbericht anzeigen"><img src='bilder/i60.png' class='ampel' style='min-width:14px;min-height:14px;' title='Info anzeigen' alt='Info'></button></td></tr><tr class='even_center'><td class='bb1'>4</td><td class='bb1'>20.02.2027<br>15:00 Uhr</td><td align='right' class='bb1' width='35%'>BC GT Buer 2</td><td class='bb1'><img src='images/wappen/1271.gif' alt='' title='Wappen BC GT Buer 2' class='clogo' oncontextmenu='return false;' ontouchstart='return false;'></td><td class='bb1'>:</td><td class='bb1'><img src='images/wappen/1280.gif' alt='' title='Wappen BC Nordstern 2' class='clogo' oncontextmenu='return false;' ontouchstart='return false;'></td><td align='left' class='bb1' width='35%'>BC Nordstern 2</td><td class='bb1'><button type="submit" form="cc-tm-post-62" class="cc_bluelink cc-tm-post-link" title="Spielbericht anzeigen"><img src='bilder/i60.png' class='ampel' style='min-width:14px;min-height:14px;' title='Info anzeigen' alt='Info'></button></td></tr><tr class='odd_center'><td class='bb1'>5</td><td class='bb1'>05.03.2027<br>18:00 Uhr</td><td align='right' class='bb1' width='35%'>BC Elfenb. Recklinghausen 1</td><td class='bb1'><img src='images/wappen/1263.gif' alt='' title='Wappen BC Elfenb. Recklinghausen 1' class='clogo' oncontextmenu='return false;' ontouchstart='return false;'></td><td class='bb1'>:</td><td class='bb1'><img src='images/wappen/1290.gif' alt='' title='Wappen BC Stadtlohn 3' class='clogo' oncontextmenu='return false;' ontouchstart='return false;'></td><td align='left' class='bb1' width='35%'>BC Stadtlohn 3</td><td class='bb1'><button type="submit" form="cc-tm-post-63" class="cc_bluelink cc-tm-post-link" title="Spielbericht anzeigen"><img src='bilder/i60.png' class='ampel' style='min-width:14px;min-height:14px;' title='Info anzeigen' alt='Info'></button></td></tr><tr class='odd_center'><td class='bb1'>5</td><td class='bb1'>06.03.2027<br>15:00 Uhr</td><td align='right' class='bb1' width='35%'>BC Nordstern 2</td><td class='bb1'><img src='images/wappen/1280.gif' alt='' title='Wappen BC Nordstern 2' class='clogo' oncontextmenu='return false;' ontouchstart='return false;'></td><td class='bb1'>:</td><td class='bb1'><img src='images/wappen/3174.gif' alt='' title='Wappen Billard Center Weywiesen 4 (zurückgezogen)' class='clogo' oncontextmenu='return false;' ontouchstart='return false;'></td><td align='left' class='bb1' width='35%'>Billard Center Weywiesen 4 (zurückgezogen)</td><td class='bb1'><button type="submit" form="cc-tm-post-64" class="cc_bluelink cc-tm-post-link" title="Spielbericht anzeigen"><img src='bilder/i60.png' class='ampel' style='min-width:14px;min-height:14px;' title='Info anzeigen' alt='Info'></button></td></tr><tr class='odd_center'><td class='bb1'>5</td><td class='bb1'>06.03.2027<br>15:00 Uhr</td><td align='right' class='bb1' width='35%'>BC GT Buer 2</td><td class='bb1'><img src='images/wappen/1271.gif' alt='' title='Wappen BC GT Buer 2' class='clogo' oncontextmenu='return false;' ontouchstart='return false;'></td><td class='bb1'>:</td><td class='bb1'><img src='images/wappen/1299.gif' alt='' title='Wappen Bfr. Castrop-Schwerin 2' class='clogo' oncontextmenu='return false;' ontouchstart='return false;'></td><td align='left' class='bb1' width='35%'>Bfr. Castrop-Schwerin 2</td><td class='bb1'><button type="submit" form="cc-tm-post-65" class="cc_bluelink cc-tm-post-link" title="Spielbericht anzeigen"><img src='bilder/i60.png' class='ampel' style='min-width:14px;min-height:14px;' title='Info anzeigen' alt='Info'></button></td></tr><tr class='even_center'><td class='bb1'>6</td><td class='bb1'>19.03.2027<br>18:00 Uhr</td><td align='right' class='bb1' width='35%'>BC Stadtlohn 3</td><td class='bb1'><img src='images/wappen/1290.gif' alt='' title='Wappen BC Stadtlohn 3' class='clogo' oncontextmenu='return false;' ontouchstart='return false;'></td><td class='bb1'>:</td><td class='bb1'><img src='images/wappen/1296.gif' alt='' title='Wappen BCC Witten 4' class='clogo' oncontextmenu='return false;' ontouchstart='return false;'></td><td align='left' class='bb1' width='35%'>BCC Witten 4</td><td class='bb1'><button type="submit" form="cc-tm-post-66" class="cc_bluelink cc-tm-post-link" title="Spielbericht anzeigen"><img src='bilder/i60.png' class='ampel' style='min-width:14px;min-height:14px;' title='Info anzeigen' alt='Info'></button></td></tr><tr class='even_center'><td class='bb1'>6</td><td class='bb1'>20.03.2027<br>15:00 Uhr</td><td align='right' class='bb1' width='35%'>Bfr. Castrop-Schwerin 2</td><td class='bb1'><img src='images/wappen/1299.gif' alt='' title='Wappen Bfr. Castrop-Schwerin 2' class='clogo' oncontextmenu='return false;' ontouchstart='return false;'></td><td class='bb1'>:</td><td class='bb1'><img src='images/wappen/1263.gif' alt='' title='Wappen BC Elfenb. Recklinghausen 1' class='clogo' oncontextmenu='return false;' ontouchstart='return false;'></td><td align='left' class='bb1' width='35%'>BC Elfenb. Recklinghausen 1</td><td class='bb1'><button type="submit" form="cc-tm-post-67" class="cc_bluelink cc-tm-post-link" title="Spielbericht anzeigen"><img src='bilder/i60.png' class='ampel' style='min-width:14px;min-height:14px;' title='Info anzeigen' alt='Info'></button></td></tr><tr class='even_center'><td class='bb1'>6</td><td class='bb1'>19.03.2027<br>18:00 Uhr</td><td align='right' class='bb1' width='35%'>BC GT Buer 2</td><td class='bb1'><img src='images/wappen/1271.gif' alt='' title='Wappen BC GT Buer 2' class='clogo' oncontextmenu='return false;' ontouchstart='return false;'></td><td class='bb1'>:</td><td class='bb1'><img src='images/wappen/3174.gif' alt='' title='Wappen Billard Center Weywiesen 4 (zurückgezogen)' class='clogo' oncontextmenu='return false;' ontouchstart='return false;'></td><td align='left' class='bb1' width='35%'>Billard Center Weywiesen 4 (zurückgezogen)</td><td class='bb1'><button type="submit" form="cc-tm-post-68" class="cc_bluelink cc-tm-post-link" title="Spielbericht anzeigen"><img src='bilder/i60.png' class='ampel' style='min-width:14px;min-height:14px;' title='Info anzeigen' alt='Info'></button></td></tr><tr class='odd_center'><td class='bb1'>7</td><td class='bb1'>03.04.2027<br>15:00 Uhr</td><td align='right' class='bb1' width='35%'>BCC Witten 4</td><td class='bb1'><img src='images/wappen/1296.gif' alt='' title='Wappen BCC Witten 4' class='clogo' oncontextmenu='return false;' ontouchstart='return false;'></td><td class='bb1'>:</td><td class='bb1'><img src='images/wappen/1263.gif' alt='' title='Wappen BC Elfenb. Recklinghausen 1' class='clogo' oncontextmenu='return false;' ontouchstart='return false;'></td><td align='left' class='bb1' width='35%'>BC Elfenb. Recklinghausen 1</td><td class='bb1'><button type="submit" form="cc-tm-post-69" class="cc_bluelink cc-tm-post-link" title="Spielbericht anzeigen"><img src='bilder/i60.png' class='ampel' style='min-width:14px;min-height:14px;' title='Info anzeigen' alt='Info'></button></td></tr><tr class='odd_center'><td class='bb1'>7</td><td class='bb1'>02.04.2027<br>18:00 Uhr</td><td align='right' class='bb1' width='35%'>BC Nordstern 2</td><td class='bb1'><img src='images/wappen/1280.gif' alt='' title='Wappen BC Nordstern 2' class='clogo' oncontextmenu='return false;' ontouchstart='return false;'></td><td class='bb1'>:</td><td class='bb1'><img src='images/wappen/1290.gif' alt='' title='Wappen BC Stadtlohn 3' class='clogo' oncontextmenu='return false;' ontouchstart='return false;'></td><td align='left' class='bb1' width='35%'>BC Stadtlohn 3</td><td class='bb1'><button type="submit" form="cc-tm-post-70" class="cc_bluelink cc-tm-post-link" title="Spielbericht anzeigen"><img src='bilder/i60.png' class='ampel' style='min-width:14px;min-height:14px;' title='Info anzeigen' alt='Info'></button></td></tr><tr class='odd_center'><td class='bb1'>7</td><td class='bb1'>04.04.2027<br>15:00 Uhr</td><td align='right' class='bb1' width='35%'>Billard Center Weywiesen 4 (zurückgezogen)</td><td class='bb1'><img src='images/wappen/3174.gif' alt='' title='Wappen Billard Center Weywiesen 4 (zurückgezogen)' class='clogo' oncontextmenu='return false;' ontouchstart='return false;'></td><td class='bb1'>:</td><td class='bb1'><img src='images/wappen/1299.gif' alt='' title='Wappen Bfr. Castrop-Schwerin 2' class='clogo' oncontextmenu='return false;' ontouchstart='return false;'></td><td align='left' class='bb1' width='35%'>Bfr. Castrop-Schwerin 2</td><td class='bb1'><button type="submit" form="cc-tm-post-71" class="cc_bluelink cc-tm-post-link" title="Spielbericht anzeigen"><img src='bilder/i60.png' class='ampel' style='min-width:14px;min-height:14px;' title='Info anzeigen' alt='Info'></button></td></tr><tr><th class='bb1' colspan='8' align='left'>Rückrunde</th></tr><tr><th class='bb1' colspan='1' align='center' title='ST = Spieltag'>ST</th><th class='bb1' align='center'>TERMIN</th><th class='bb1' align='right'>HEIM</th><th class='bb1' colspan='3'></th><th class='bb1' align='left'>GAST</th><th class='bb1'></th></tr><tr class='even_center'><td class='bb1'>8</td><td class='bb1'>10.04.2027<br>15:00 Uhr</td><td align='right' class='bb1' width='35%'>Bfr. Castrop-Schwerin 2</td><td class='bb1'><img src='images/wappen/1299.gif' alt='' title='Wappen Bfr. Castrop-Schwerin 2' class='clogo' oncontextmenu='return false;' ontouchstart='return false;'></td><td class='bb1'>:</td><td class='bb1'><img src='images/wappen/1296.gif' alt='' title='Wappen BCC Witten 4' class='clogo' oncontextmenu='return false;' ontouchstart='return false;'></td><td align='left' class='bb1' width='35%'>BCC Witten 4</td><td class='bb1'><button type="submit" form="cc-tm-post-72" class="cc_bluelink cc-tm-post-link" title="Spielbericht anzeigen"><img src='bilder/i60.png' class='ampel' style='min-width:14px;min-height:14px;' title='Info anzeigen' alt='Info'></button></td></tr><tr class='even_center'><td class='bb1'>8</td><td class='bb1'>09.04.2027<br>18:00 Uhr</td><td align='right' class='bb1' width='35%'>BC Nordstern 2</td><td class='bb1'><img src='images/wappen/1280.gif' alt='' title='Wappen BC Nordstern 2' class='clogo' oncontextmenu='return false;' ontouchstart='return false;'></td><td class='bb1'>:</td><td class='bb1'><img src='images/wappen/1263.gif' alt='' title='Wappen BC Elfenb. Recklinghausen 1' class='clogo' oncontextmenu='return false;' ontouchstart='return false;'></td><td align='left' class='bb1' width='35%'>BC Elfenb. Recklinghausen 1</td><td class='bb1'><button type="submit" form="cc-tm-post-73" class="cc_bluelink cc-tm-post-link" title="Spielbericht anzeigen"><img src='bilder/i60.png' class='ampel' style='min-width:14px;min-height:14px;' title='Info anzeigen' alt='Info'></button></td></tr><tr class='even_center'><td class='bb1'>8</td><td class='bb1'>09.04.2027<br>18:00 Uhr</td><td align='right' class='bb1' width='35%'>BC GT Buer 2</td><td class='bb1'><img src='images/wappen/1271.gif' alt='' title='Wappen BC GT Buer 2' class='clogo' oncontextmenu='return false;' ontouchstart='return false;'></td><td class='bb1'>:</td><td class='bb1'><img src='images/wappen/1290.gif' alt='' title='Wappen BC Stadtlohn 3' class='clogo' oncontextmenu='return false;' ontouchstart='return false;'></td><td align='left' class='bb1' width='35%'>BC Stadtlohn 3</td><td class='bb1'><button type="submit" form="cc-tm-post-74" class="cc_bluelink cc-tm-post-link" title="Spielbericht anzeigen"><img src='bilder/i60.png' class='ampel' style='min-width:14px;min-height:14px;' title='Info anzeigen' alt='Info'></button></td></tr><tr class='odd_center'><td class='bb1'>9</td><td class='bb1'>24.04.2027<br>15:00 Uhr</td><td align='right' class='bb1' width='35%'>BCC Witten 4</td><td class='bb1'><img src='images/wappen/1296.gif' alt='' title='Wappen BCC Witten 4' class='clogo' oncontextmenu='return false;' ontouchstart='return false;'></td><td class='bb1'>:</td><td class='bb1'><img src='images/wappen/1280.gif' alt='' title='Wappen BC Nordstern 2' class='clogo' oncontextmenu='return false;' ontouchstart='return false;'></td><td align='left' class='bb1' width='35%'>BC Nordstern 2</td><td class='bb1'><button type="submit" form="cc-tm-post-75" class="cc_bluelink cc-tm-post-link" title="Spielbericht anzeigen"><img src='bilder/i60.png' class='ampel' style='min-width:14px;min-height:14px;' title='Info anzeigen' alt='Info'></button></td></tr><tr class='odd_center'><td class='bb1'>9</td><td class='bb1'>24.04.2027<br>15:00 Uhr</td><td align='right' class='bb1' width='35%'>BC Elfenb. Recklinghausen 1</td><td class='bb1'><img src='images/wappen/1263.gif' alt='' title='Wappen BC Elfenb. Recklinghausen 1' class='clogo' oncontextmenu='return false;' ontouchstart='return false;'></td><td class='bb1'>:</td><td class='bb1'><img src='images/wappen/1271.gif' alt='' title='Wappen BC GT Buer 2' class='clogo' oncontextmenu='return false;' ontouchstart='return false;'></td><td align='left' class='bb1' width='35%'>BC GT Buer 2</td><td class='bb1'><button type="submit" form="cc-tm-post-76" class="cc_bluelink cc-tm-post-link" title="Spielbericht anzeigen"><img src='bilder/i60.png' class='ampel' style='min-width:14px;min-height:14px;' title='Info anzeigen' alt='Info'></button></td></tr><tr class='odd_center'><td class='bb1'>9</td><td class='bb1'>23.04.2027<br>18:00 Uhr</td><td align='right' class='bb1' width='35%'>Billard Center Weywiesen 4 (zurückgezogen)</td><td class='bb1'><img src='images/wappen/3174.gif' alt='' title='Wappen Billard Center Weywiesen 4 (zurückgezogen)' class='clogo' oncontextmenu='return false;' ontouchstart='return false;'></td><td class='bb1'>:</td><td class='bb1'><img src='images/wappen/1290.gif' alt='' title='Wappen BC Stadtlohn 3' class='clogo' oncontextmenu='return false;' ontouchstart='return false;'></td><td align='left' class='bb1' width='35%'>BC Stadtlohn 3</td><td class='bb1'><button type="submit" form="cc-tm-post-77" class="cc_bluelink cc-tm-post-link" title="Spielbericht anzeigen"><img src='bilder/i60.png' class='ampel' style='min-width:14px;min-height:14px;' title='Info anzeigen' alt='Info'></button></td></tr><tr class='even_center'><td class='bb1'>10</td><td class='bb1'>01.05.2027<br>15:00 Uhr</td><td align='right' class='bb1' width='35%'>BC GT Buer 2</td><td class='bb1'><img src='images/wappen/1271.gif' alt='' title='Wappen BC GT Buer 2' class='clogo' oncontextmenu='return false;' ontouchstart='return false;'></td><td class='bb1'>:</td><td class='bb1'><img src='images/wappen/1296.gif' alt='' title='Wappen BCC Witten 4' class='clogo' oncontextmenu='return false;' ontouchstart='return false;'></td><td align='left' class='bb1' width='35%'>BCC Witten 4</td><td class='bb1'><button type="submit" form="cc-tm-post-78" class="cc_bluelink cc-tm-post-link" title="Spielbericht anzeigen"><img src='bilder/i60.png' class='ampel' style='min-width:14px;min-height:14px;' title='Info anzeigen' alt='Info'></button></td></tr><tr class='even_center'><td class='bb1'>10</td><td class='bb1'>01.05.2027<br>19:00 Uhr</td><td align='right' class='bb1' width='35%'>Billard Center Weywiesen 4 (zurückgezogen)</td><td class='bb1'><img src='images/wappen/3174.gif' alt='' title='Wappen Billard Center Weywiesen 4 (zurückgezogen)' class='clogo' oncontextmenu='return false;' ontouchstart='return false;'></td><td class='bb1'>:</td><td class='bb1'><img src='images/wappen/1263.gif' alt='' title='Wappen BC Elfenb. Recklinghausen 1' class='clogo' oncontextmenu='return false;' ontouchstart='return false;'></td><td align='left' class='bb1' width='35%'>BC Elfenb. Recklinghausen 1</td><td class='bb1'><button type="submit" form="cc-tm-post-79" class="cc_bluelink cc-tm-post-link" title="Spielbericht anzeigen"><img src='bilder/i60.png' class='ampel' style='min-width:14px;min-height:14px;' title='Info anzeigen' alt='Info'></button></td></tr><tr class='even_center'><td class='bb1'>10</td><td class='bb1'>01.05.2027<br>15:00 Uhr</td><td align='right' class='bb1' width='35%'>Bfr. Castrop-Schwerin 2</td><td class='bb1'><img src='images/wappen/1299.gif' alt='' title='Wappen Bfr. Castrop-Schwerin 2' class='clogo' oncontextmenu='return false;' ontouchstart='return false;'></td><td class='bb1'>:</td><td class='bb1'><img src='images/wappen/1280.gif' alt='' title='Wappen BC Nordstern 2' class='clogo' oncontextmenu='return false;' ontouchstart='return false;'></td><td align='left' class='bb1' width='35%'>BC Nordstern 2</td><td class='bb1'><button type="submit" form="cc-tm-post-80" class="cc_bluelink cc-tm-post-link" title="Spielbericht anzeigen"><img src='bilder/i60.png' class='ampel' style='min-width:14px;min-height:14px;' title='Info anzeigen' alt='Info'></button></td></tr><tr class='odd_center'><td class='bb1'>11</td><td class='bb1'>09.05.2027<br>15:00 Uhr</td><td align='right' class='bb1' width='35%'>BCC Witten 4</td><td class='bb1'><img src='images/wappen/1296.gif' alt='' title='Wappen BCC Witten 4' class='clogo' oncontextmenu='return false;' ontouchstart='return false;'></td><td class='bb1'>:</td><td class='bb1'><img src='images/wappen/3174.gif' alt='' title='Wappen Billard Center Weywiesen 4 (zurückgezogen)' class='clogo' oncontextmenu='return false;' ontouchstart='return false;'></td><td align='left' class='bb1' width='35%'>Billard Center Weywiesen 4 (zurückgezogen)</td><td class='bb1'><button type="submit" form="cc-tm-post-81" class="cc_bluelink cc-tm-post-link" title="Spielbericht anzeigen"><img src='bilder/i60.png' class='ampel' style='min-width:14px;min-height:14px;' title='Info anzeigen' alt='Info'></button></td></tr><tr class='odd_center'><td class='bb1'>11</td><td class='bb1'>07.05.2027<br>18:00 Uhr</td><td align='right' class='bb1' width='35%'>BC Stadtlohn 3</td><td class='bb1'><img src='images/wappen/1290.gif' alt='' title='Wappen BC Stadtlohn 3' class='clogo' oncontextmenu='return false;' ontouchstart='return false;'></td><td class='bb1'>:</td><td class='bb1'><img src='images/wappen/1299.gif' alt='' title='Wappen Bfr. Castrop-Schwerin 2' class='clogo' oncontextmenu='return false;' ontouchstart='return false;'></td><td align='left' class='bb1' width='35%'>Bfr. Castrop-Schwerin 2</td><td class='bb1'><button type="submit" form="cc-tm-post-82" class="cc_bluelink cc-tm-post-link" title="Spielbericht anzeigen"><img src='bilder/i60.png' class='ampel' style='min-width:14px;min-height:14px;' title='Info anzeigen' alt='Info'></button></td></tr><tr class='odd_center'><td class='bb1'>11</td><td class='bb1'>07.05.2027<br>18:00 Uhr</td><td align='right' class='bb1' width='35%'>BC Nordstern 2</td><td class='bb1'><img src='images/wappen/1280.gif' alt='' title='Wappen BC Nordstern 2' class='clogo' oncontextmenu='return false;' ontouchstart='return false;'></td><td class='bb1'>:</td><td class='bb1'><img src='images/wappen/1271.gif' alt='' title='Wappen BC GT Buer 2' class='clogo' oncontextmenu='return false;' ontouchstart='return false;'></td><td align='left' class='bb1' width='35%'>BC GT Buer 2</td><td class='bb1'><button type="submit" form="cc-tm-post-83" class="cc_bluelink cc-tm-post-link" title="Spielbericht anzeigen"><img src='bilder/i60.png' class='ampel' style='min-width:14px;min-height:14px;' title='Info anzeigen' alt='Info'></button></td></tr><tr class='even_center'><td class='bb1'>12</td><td class='bb1'>21.05.2027<br>18:00 Uhr</td><td align='right' class='bb1' width='35%'>BC Stadtlohn 3</td><td class='bb1'><img src='images/wappen/1290.gif' alt='' title='Wappen BC Stadtlohn 3' class='clogo' oncontextmenu='return false;' ontouchstart='return false;'></td><td class='bb1'>:</td><td class='bb1'><img src='images/wappen/1263.gif' alt='' title='Wappen BC Elfenb. Recklinghausen 1' class='clogo' oncontextmenu='return false;' ontouchstart='return false;'></td><td align='left' class='bb1' width='35%'>BC Elfenb. Recklinghausen 1</td><td class='bb1'><button type="submit" form="cc-tm-post-84" class="cc_bluelink cc-tm-post-link" title="Spielbericht anzeigen"><img src='bilder/i60.png' class='ampel' style='min-width:14px;min-height:14px;' title='Info anzeigen' alt='Info'></button></td></tr><tr class='even_center'><td class='bb1'>12</td><td class='bb1'>21.05.2027<br>18:00 Uhr</td><td align='right' class='bb1' width='35%'>Billard Center Weywiesen 4 (zurückgezogen)</td><td class='bb1'><img src='images/wappen/3174.gif' alt='' title='Wappen Billard Center Weywiesen 4 (zurückgezogen)' class='clogo' oncontextmenu='return false;' ontouchstart='return false;'></td><td class='bb1'>:</td><td class='bb1'><img src='images/wappen/1280.gif' alt='' title='Wappen BC Nordstern 2' class='clogo' oncontextmenu='return false;' ontouchstart='return false;'></td><td align='left' class='bb1' width='35%'>BC Nordstern 2</td><td class='bb1'><button type="submit" form="cc-tm-post-85" class="cc_bluelink cc-tm-post-link" title="Spielbericht anzeigen"><img src='bilder/i60.png' class='ampel' style='min-width:14px;min-height:14px;' title='Info anzeigen' alt='Info'></button></td></tr><tr class='even_center'><td class='bb1'>12</td><td class='bb1'>22.05.2027<br>15:00 Uhr</td><td align='right' class='bb1' width='35%'>Bfr. Castrop-Schwerin 2</td><td class='bb1'><img src='images/wappen/1299.gif' alt='' title='Wappen Bfr. Castrop-Schwerin 2' class='clogo' oncontextmenu='return false;' ontouchstart='return false;'></td><td class='bb1'>:</td><td class='bb1'><img src='images/wappen/1271.gif' alt='' title='Wappen BC GT Buer 2' class='clogo' oncontextmenu='return false;' ontouchstart='return false;'></td><td align='left' class='bb1' width='35%'>BC GT Buer 2</td><td class='bb1'><button type="submit" form="cc-tm-post-86" class="cc_bluelink cc-tm-post-link" title="Spielbericht anzeigen"><img src='bilder/i60.png' class='ampel' style='min-width:14px;min-height:14px;' title='Info anzeigen' alt='Info'></button></td></tr><tr class='odd_center'><td class='bb1'>13</td><td class='bb1'>11.06.2027<br>18:00 Uhr</td><td align='right' class='bb1' width='35%'>BCC Witten 4</td><td class='bb1'><img src='images/wappen/1296.gif' alt='' title='Wappen BCC Witten 4' class='clogo' oncontextmenu='return false;' ontouchstart='return false;'></td><td class='bb1'>:</td><td class='bb1'><img src='images/wappen/1290.gif' alt='' title='Wappen BC Stadtlohn 3' class='clogo' oncontextmenu='return false;' ontouchstart='return false;'></td><td align='left' class='bb1' width='35%'>BC Stadtlohn 3</td><td class='bb1'><button type="submit" form="cc-tm-post-87" class="cc_bluelink cc-tm-post-link" title="Spielbericht anzeigen"><img src='bilder/i60.png' class='ampel' style='min-width:14px;min-height:14px;' title='Info anzeigen' alt='Info'></button></td></tr><tr class='odd_center'><td class='bb1'>13</td><td class='bb1'>12.06.2027<br>15:00 Uhr</td><td align='right' class='bb1' width='35%'>BC Elfenb. Recklinghausen 1</td><td class='bb1'><img src='images/wappen/1263.gif' alt='' title='Wappen BC Elfenb. Recklinghausen 1' class='clogo' oncontextmenu='return false;' ontouchstart='return false;'></td><td class='bb1'>:</td><td class='bb1'><img src='images/wappen/1299.gif' alt='' title='Wappen Bfr. Castrop-Schwerin 2' class='clogo' oncontextmenu='return false;' ontouchstart='return false;'></td><td align='left' class='bb1' width='35%'>Bfr. Castrop-Schwerin 2</td><td class='bb1'><button type="submit" form="cc-tm-post-88" class="cc_bluelink cc-tm-post-link" title="Spielbericht anzeigen"><img src='bilder/i60.png' class='ampel' style='min-width:14px;min-height:14px;' title='Info anzeigen' alt='Info'></button></td></tr><tr class='odd_center'><td class='bb1'>13</td><td class='bb1'>12.06.2027<br>18:00 Uhr</td><td align='right' class='bb1' width='35%'>Billard Center Weywiesen 4 (zurückgezogen)</td><td class='bb1'><img src='images/wappen/3174.gif' alt='' title='Wappen Billard Center Weywiesen 4 (zurückgezogen)' class='clogo' oncontextmenu='return false;' ontouchstart='return false;'></td><td class='bb1'>:</td><td class='bb1'><img src='images/wappen/1271.gif' alt='' title='Wappen BC GT Buer 2' class='clogo' oncontextmenu='return false;' ontouchstart='return false;'></td><td align='left' class='bb1' width='35%'>BC GT Buer 2</td><td class='bb1'><button type="submit" form="cc-tm-post-89" class="cc_bluelink cc-tm-post-link" title="Spielbericht anzeigen"><img src='bilder/i60.png' class='ampel' style='min-width:14px;min-height:14px;' title='Info anzeigen' alt='Info'></button></td></tr><tr class='even_center'><td class='bb1'>14</td><td class='bb1'>19.06.2027<br>15:00 Uhr</td><td align='right' class='bb1' width='35%'>BC Elfenb. Recklinghausen 1</td><td class='bb1'><img src='images/wappen/1263.gif' alt='' title='Wappen BC Elfenb. Recklinghausen 1' class='clogo' oncontextmenu='return false;' ontouchstart='return false;'></td><td class='bb1'>:</td><td class='bb1'><img src='images/wappen/1296.gif' alt='' title='Wappen BCC Witten 4' class='clogo' oncontextmenu='return false;' ontouchstart='return false;'></td><td align='left' class='bb1' width='35%'>BCC Witten 4</td><td class='bb1'><button type="submit" form="cc-tm-post-90" class="cc_bluelink cc-tm-post-link" title="Spielbericht anzeigen"><img src='bilder/i60.png' class='ampel' style='min-width:14px;min-height:14px;' title='Info anzeigen' alt='Info'></button></td></tr><tr class='even_center'><td class='bb1'>14</td><td class='bb1'>19.06.2027<br>15:00 Uhr</td><td align='right' class='bb1' width='35%'>BC Stadtlohn 3</td><td class='bb1'><img src='images/wappen/1290.gif' alt='' title='Wappen BC Stadtlohn 3' class='clogo' oncontextmenu='return false;' ontouchstart='return false;'></td><td class='bb1'>:</td><td class='bb1'><img src='images/wappen/1280.gif' alt='' title='Wappen BC Nordstern 2' class='clogo' oncontextmenu='return false;' ontouchstart='return false;'></td><td align='left' class='bb1' width='35%'>BC Nordstern 2</td><td class='bb1'><button type="submit" form="cc-tm-post-91" class="cc_bluelink cc-tm-post-link" title="Spielbericht anzeigen"><img src='bilder/i60.png' class='ampel' style='min-width:14px;min-height:14px;' title='Info anzeigen' alt='Info'></button></td></tr><tr class='even_center'><td class='bb1'>14</td><td class='bb1'>19.06.2027<br>15:00 Uhr</td><td align='right' class='bb1' width='35%'>Bfr. Castrop-Schwerin 2</td><td class='bb1'><img src='images/wappen/1299.gif' alt='' title='Wappen Bfr. Castrop-Schwerin 2' class='clogo' oncontextmenu='return false;' ontouchstart='return false;'></td><td class='bb1'>:</td><td class='bb1'><img src='images/wappen/3174.gif' alt='' title='Wappen Billard Center Weywiesen 4 (zurückgezogen)' class='clogo' oncontextmenu='return false;' ontouchstart='return false;'></td><td align='left' class='bb1' width='35%'>Billard Center Weywiesen 4 (zurückgezogen)</td><td class='bb1'><button type="submit" form="cc-tm-post-92" class="cc_bluelink cc-tm-post-link" title="Spielbericht anzeigen"><img src='bilder/i60.png' class='ampel' style='min-width:14px;min-height:14px;' title='Info anzeigen' alt='Info'></button></td></tr></table></section></aside></section></main><footer><table cellspacing='0' cellpadding='0' width='100%'><tr><td width='100%' align='left' nowrap>&nbsp;<a href='kontakt.php?p=12---1' title='Club-Cloud kontaktieren'><img src='cc36w.png' title='Club Cloud kontaktieren' alt='Kontaktformular aufrufen und Club Cloud kontaktieren' style='height:16px;width:auto;padding-top:4px;'></a></td><td nowrap><ul><li><a href='impressum.php' title='Datenschutzerkl&auml;rung' alt='Datenschutzerkl&auml;rung aufrufen'>Datenschutzerkl&auml;rung</a></li><li><a href='impressum.php' title='Impressum' alt='Impressum aufrufen'>Impressum</a></li></ul></td></tr></table></footer></div></div><script type='text/javascript'>function jump2p(){  if( location.hash != '#jumpy' ){    location.hash = '#jumpy';  }}function refreshPage(){  document.forms[0].action = "tmpla.php";  document.forms[0].submit();}</script></form><form hidden id="cc-tm-post-1" method="post" action="cbdet.php" accept-charset="UTF-8"></form><form hidden id="cc-tm-post-2" method="post" action="tmpla.php" accept-charset="UTF-8"></form><form hidden id="cc-tm-post-3" method="post" action="cbdet.php" accept-charset="UTF-8"></form><form hidden id="cc-tm-post-4" method="post" action="tmpla.php" accept-charset="UTF-8"></form><form hidden id="cc-tm-post-5" method="post" action="tmpla.php" accept-charset="UTF-8"><input type="hidden" name="f" value="12"><input type="hidden" name="b" value=""><input type="hidden" name="s" value="2026/2027"></form><form hidden id="cc-tm-post-6" method="post" action="tmpla.php" accept-charset="UTF-8"><input type="hidden" name="f" value="12"><input type="hidden" name="b" value="6"><input type="hidden" name="s" value="2026/2027"></form><form hidden id="cc-tm-post-7" method="post" action="tmpla.php" accept-charset="UTF-8"><input type="hidden" name="f" value="12"><input type="hidden" name="b" value="10"><input type="hidden" name="s" value="2026/2027"></form><form hidden id="cc-tm-post-8" method="post" action="tmpla.php" accept-charset="UTF-8"><input type="hidden" name="f" value="12"><input type="hidden" name="b" value="7"><input type="hidden" name="s" value="2026/2027"></form><form hidden id="cc-tm-post-9" method="post" action="tmpla.php" accept-charset="UTF-8"><input type="hidden" name="p" value="12-0-2026/2027-321"></form><form hidden id="cc-tm-post-10" method="post" action="tmpla.php" accept-charset="UTF-8"><input type="hidden" name="p" value="12-0-2026/2027-322"></form><form hidden id="cc-tm-post-11" method="post" action="tmpla.php" accept-charset="UTF-8"><input type="hidden" name="p" value="12-0-2026/2027-323"></form><form hidden id="cc-tm-post-12" method="post" action="tmpla.php" accept-charset="UTF-8"><input type="hidden" name="p" value="12-0-2026/2027-324"></form><form hidden id="cc-tm-post-13" method="post" action="tmpla.php" accept-charset="UTF-8"><input type="hidden" name="p" value="12-0-2026/2027-326"></form><form hidden id="cc-tm-post-14" method="post" action="tmpla.php" accept-charset="UTF-8"><input type="hidden" name="p" value="12-0-2026/2027-327"></form><form hidden id="cc-tm-post-15" method="post" action="tmpla.php" accept-charset="UTF-8"><input type="hidden" name="p" value="12-0-2026/2027-328"></form><form hidden id="cc-tm-post-16" method="post" action="tmpla.php" accept-charset="UTF-8"><input type="hidden" name="p" value="12-0-2026/2027-329"></form><form hidden id="cc-tm-post-17" method="post" action="tmpla.php" accept-charset="UTF-8"><input type="hidden" name="p" value="12-0-2026/2027-330"></form><form hidden id="cc-tm-post-18" method="post" action="tmpla.php" accept-charset="UTF-8"><input type="hidden" name="p" value="12-0-2026/2027-331"></form><form hidden id="cc-tm-post-19" method="post" action="tmpla.php" accept-charset="UTF-8"><input type="hidden" name="p" value="12-0-2026/2027-332"></form><form hidden id="cc-tm-post-20" method="post" action="tmpla.php" accept-charset="UTF-8"><input type="hidden" name="p" value="12-0-2026/2027-334"></form><form hidden id="cc-tm-post-21" method="post" action="tmpla.php" accept-charset="UTF-8"><input type="hidden" name="p" value="12-0-2026/2027-333"></form><form hidden id="cc-tm-post-22" method="post" action="tmpla.php" accept-charset="UTF-8"><input type="hidden" name="p" value="12-0-2026/2027-335"></form><form hidden id="cc-tm-post-23" method="post" action="tmpla.php" accept-charset="UTF-8"><input type="hidden" name="p" value="12-0-2026/2027-338"></form><form hidden id="cc-tm-post-24" method="post" action="tmpla.php" accept-charset="UTF-8"><input type="hidden" name="p" value="12-0-2026/2027-341"></form><form hidden id="cc-tm-post-25" method="post" action="tmpla.php" accept-charset="UTF-8"><input type="hidden" name="p" value="12-0-2026/2027-342"></form><form hidden id="cc-tm-post-26" method="post" action="tmpla.php" accept-charset="UTF-8"><input type="hidden" name="p" value="12-0-2026/2027-343"></form><form hidden id="cc-tm-post-27" method="post" action="tmpla.php" accept-charset="UTF-8"><input type="hidden" name="p" value="12-0-2026/2027-344"></form><form hidden id="cc-tm-post-28" method="post" action="tmpla.php" accept-charset="UTF-8"><input type="hidden" name="p" value="12-0-2026/2027-345"></form><form hidden id="cc-tm-post-29" method="post" action="tmpla.php" accept-charset="UTF-8"><input type="hidden" name="p" value="12-0-2026/2027-346"></form><form hidden id="cc-tm-post-30" method="post" action="tmpla.php" accept-charset="UTF-8"><input type="hidden" name="p" value="12-0-2026/2027-347"></form><form hidden id="cc-tm-post-31" method="post" action="tmpla.php" accept-charset="UTF-8"><input type="hidden" name="p" value="12-0-2026/2027-354"></form><form hidden id="cc-tm-post-32" method="post" action="tmpla.php" accept-charset="UTF-8"><input type="hidden" name="p" value="12-0-2026/2027-355"></form><form hidden id="cc-tm-post-33" method="post" action="tmpla.php" accept-charset="UTF-8"><input type="hidden" name="p" value="12-0-2026/2027-356"></form><form hidden id="cc-tm-post-34" method="post" action="tmpla.php" accept-charset="UTF-8"><input type="hidden" name="p" value="12-0-2026/2027-357"></form><form hidden id="cc-tm-post-35" method="post" action="tmpla.php" accept-charset="UTF-8"><input type="hidden" name="p" value="12-0-2026/2027-388"></form><form hidden id="cc-tm-post-36" method="post" action="tmpla.php" accept-charset="UTF-8"><input type="hidden" name="p" value="12-0-2026/2027-390"></form><form hidden id="cc-tm-post-37" method="post" action="tmpla.php" accept-charset="UTF-8"><input type="hidden" name="p" value="12-0-2026/2027-391"></form><form hidden id="cc-tm-post-38" method="post" action="tmpla.php" accept-charset="UTF-8"><input type="hidden" name="p" value="12-0-2026/2027-368"></form><form hidden id="cc-tm-post-39" method="post" action="tmpla.php" accept-charset="UTF-8"><input type="hidden" name="p" value="12-0-2026/2027-369"></form><form hidden id="cc-tm-post-40" method="post" action="tmpla.php" accept-charset="UTF-8"><input type="hidden" name="p" value="12-0-2026/2027-370"></form><form hidden id="cc-tm-post-41" method="post" action="tmpla.php" accept-charset="UTF-8"><input type="hidden" name="p" value="12-0-2026/2027-371"></form><form hidden id="cc-tm-post-42" method="post" action="tmpla.php" accept-charset="UTF-8"><input type="hidden" name="p" value="12-0-2026/2027-372"></form><form hidden id="cc-tm-post-43" method="post" action="tmpla.php" accept-charset="UTF-8"><input type="hidden" name="p" value="12-0-2026/2027-392"></form><form hidden id="cc-tm-post-44" method="post" action="tmpla.php" accept-charset="UTF-8"><input type="hidden" name="p" value="12-0-2026/2027-393"></form><form hidden id="cc-tm-post-45" method="post" action="tmpla.php" accept-charset="UTF-8"><input type="hidden" name="p" value="12-0-2026/2027-380"></form><form hidden id="cc-tm-post-46" method="post" action="tmpla.php" accept-charset="UTF-8"><input type="hidden" name="p" value="12-0-2026/2027-386"></form><form hidden id="cc-tm-post-47" method="post" action="tmpla.php" accept-charset="UTF-8"><input type="hidden" name="p" value="12-0-2026/2027-346-177"></form><form hidden id="cc-tm-post-48" method="post" action="tmpla.php" accept-charset="UTF-8"><input type="hidden" name="p" value="12-0-2026/2027-346-178"></form><form hidden id="cc-tm-post-49" method="post" action="tmpla.php" accept-charset="UTF-8"><input type="hidden" name="p" value="12-0-2026/2027-346-177"></form><form hidden id="cc-tm-post-50" method="post" action="tmlearan.php" accept-charset="UTF-8"><input type="hidden" name="p" value="12-0-2026/2027-346-177"></form><form hidden id="cc-tm-post-51" method="post" action="tmrep.php" accept-charset="UTF-8"><input type="hidden" name="p" value="12||2026/2027|346|177|16896"></form><form hidden id="cc-tm-post-52" method="post" action="tmrep.php" accept-charset="UTF-8"><input type="hidden" name="p" value="12||2026/2027|346|177|16897"></form><form hidden id="cc-tm-post-53" method="post" action="tmrep.php" accept-charset="UTF-8"><input type="hidden" name="p" value="12||2026/2027|346|177|16898"></form><form hidden id="cc-tm-post-54" method="post" action="tmrep.php" accept-charset="UTF-8"><input type="hidden" name="p" value="12||2026/2027|346|177|16899"></form><form hidden id="cc-tm-post-55" method="post" action="tmrep.php" accept-charset="UTF-8"><input type="hidden" name="p" value="12||2026/2027|346|177|16900"></form><form hidden id="cc-tm-post-56" method="post" action="tmrep.php" accept-charset="UTF-8"><input type="hidden" name="p" value="12||2026/2027|346|177|16901"></form><form hidden id="cc-tm-post-57" method="post" action="tmrep.php" accept-charset="UTF-8"><input type="hidden" name="p" value="12||2026/2027|346|177|16902"></form><form hidden id="cc-tm-post-58" method="post" action="tmrep.php" accept-charset="UTF-8"><input type="hidden" name="p" value="12||2026/2027|346|177|16903"></form><form hidden id="cc-tm-post-59" method="post" action="tmrep.php" accept-charset="UTF-8"><input type="hidden" name="p" value="12||2026/2027|346|177|16904"></form><form hidden id="cc-tm-post-60" method="post" action="tmrep.php" accept-charset="UTF-8"><input type="hidden" name="p" value="12||2026/2027|346|177|16905"></form><form hidden id="cc-tm-post-61" method="post" action="tmrep.php" accept-charset="UTF-8"><input type="hidden" name="p" value="12||2026/2027|346|177|16906"></form><form hidden id="cc-tm-post-62" method="post" action="tmrep.php" accept-charset="UTF-8"><input type="hidden" name="p" value="12||2026/2027|346|177|16907"></form><form hidden id="cc-tm-post-63" method="post" action="tmrep.php" accept-charset="UTF-8"><input type="hidden" name="p" value="12||2026/2027|346|177|16908"></form><form hidden id="cc-tm-post-64" method="post" action="tmrep.php" accept-charset="UTF-8"><input type="hidden" name="p" value="12||2026/2027|346|177|16909"></form><form hidden id="cc-tm-post-65" method="post" action="tmrep.php" accept-charset="UTF-8"><input type="hidden" name="p" value="12||2026/2027|346|177|16910"></form><form hidden id="cc-tm-post-66" method="post" action="tmrep.php" accept-charset="UTF-8"><input type="hidden" name="p" value="12||2026/2027|346|177|16911"></form><form hidden id="cc-tm-post-67" method="post" action="tmrep.php" accept-charset="UTF-8"><input type="hidden" name="p" value="12||2026/2027|346|177|16912"></form><form hidden id="cc-tm-post-68" method="post" action="tmrep.php" accept-charset="UTF-8"><input type="hidden" name="p" value="12||2026/2027|346|177|16913"></form><form hidden id="cc-tm-post-69" method="post" action="tmrep.php" accept-charset="UTF-8"><input type="hidden" name="p" value="12||2026/2027|346|177|16914"></form><form hidden id="cc-tm-post-70" method="post" action="tmrep.php" accept-charset="UTF-8"><input type="hidden" name="p" value="12||2026/2027|346|177|16915"></form><form hidden id="cc-tm-post-71" method="post" action="tmrep.php" accept-charset="UTF-8"><input type="hidden" name="p" value="12||2026/2027|346|177|16916"></form><form hidden id="cc-tm-post-72" method="post" action="tmrep.php" accept-charset="UTF-8"><input type="hidden" name="p" value="12||2026/2027|346|177|16917"></form><form hidden id="cc-tm-post-73" method="post" action="tmrep.php" accept-charset="UTF-8"><input type="hidden" name="p" value="12||2026/2027|346|177|16918"></form><form hidden id="cc-tm-post-74" method="post" action="tmrep.php" accept-charset="UTF-8"><input type="hidden" name="p" value="12||2026/2027|346|177|16919"></form><form hidden id="cc-tm-post-75" method="post" action="tmrep.php" accept-charset="UTF-8"><input type="hidden" name="p" value="12||2026/2027|346|177|16920"></form><form hidden id="cc-tm-post-76" method="post" action="tmrep.php" accept-charset="UTF-8"><input type="hidden" name="p" value="12||2026/2027|346|177|16921"></form><form hidden id="cc-tm-post-77" method="post" action="tmrep.php" accept-charset="UTF-8"><input type="hidden" name="p" value="12||2026/2027|346|177|16922"></form><form hidden id="cc-tm-post-78" method="post" action="tmrep.php" accept-charset="UTF-8"><input type="hidden" name="p" value="12||2026/2027|346|177|16923"></form><form hidden id="cc-tm-post-79" method="post" action="tmrep.php" accept-charset="UTF-8"><input type="hidden" name="p" value="12||2026/2027|346|177|16924"></form><form hidden id="cc-tm-post-80" method="post" action="tmrep.php" accept-charset="UTF-8"><input type="hidden" name="p" value="12||2026/2027|346|177|16925"></form><form hidden id="cc-tm-post-81" method="post" action="tmrep.php" accept-charset="UTF-8"><input type="hidden" name="p" value="12||2026/2027|346|177|16926"></form><form hidden id="cc-tm-post-82" method="post" action="tmrep.php" accept-charset="UTF-8"><input type="hidden" name="p" value="12||2026/2027|346|177|16927"></form><form hidden id="cc-tm-post-83" method="post" action="tmrep.php" accept-charset="UTF-8"><input type="hidden" name="p" value="12||2026/2027|346|177|16928"></form><form hidden id="cc-tm-post-84" method="post" action="tmrep.php" accept-charset="UTF-8"><input type="hidden" name="p" value="12||2026/2027|346|177|16929"></form><form hidden id="cc-tm-post-85" method="post" action="tmrep.php" accept-charset="UTF-8"><input type="hidden" name="p" value="12||2026/2027|346|177|16930"></form><form hidden id="cc-tm-post-86" method="post" action="tmrep.php" accept-charset="UTF-8"><input type="hidden" name="p" value="12||2026/2027|346|177|16931"></form><form hidden id="cc-tm-post-87" method="post" action="tmrep.php" accept-charset="UTF-8"><input type="hidden" name="p" value="12||2026/2027|346|177|16932"></form><form hidden id="cc-tm-post-88" method="post" action="tmrep.php" accept-charset="UTF-8"><input type="hidden" name="p" value="12||2026/2027|346|177|16933"></form><form hidden id="cc-tm-post-89" method="post" action="tmrep.php" accept-charset="UTF-8"><input type="hidden" name="p" value="12||2026/2027|346|177|16934"></form><form hidden id="cc-tm-post-90" method="post" action="tmrep.php" accept-charset="UTF-8"><input type="hidden" name="p" value="12||2026/2027|346|177|16935"></form><form hidden id="cc-tm-post-91" method="post" action="tmrep.php" accept-charset="UTF-8"><input type="hidden" name="p" value="12||2026/2027|346|177|16936"></form><form hidden id="cc-tm-post-92" method="post" action="tmrep.php" accept-charset="UTF-8"><input type="hidden" name="p" value="12||2026/2027|346|177|16937"></form><script>function ccTmChooseSeason(select){var form=document.createElement("form");form.method="post";form.action="tmpla.php";form.acceptCharset="UTF-8";form.hidden=true;form.setAttribute("data-cc-view-nav","1");var values={f:select.getAttribute("data-cc-fed"),b:select.getAttribute("data-cc-branch"),s:select.value};Object.keys(values).forEach(function(name){var input=document.createElement("input");input.type="hidden";input.name=name;input.value=values[name];form.appendChild(input);});document.body.appendChild(form);form.submit();}</script><script>(function(config){'use strict';
+// Every invocation is enclosed in an IIFE; application scripts run only in a fresh GET document.
+var current = new URL(location.href), path = current.pathname;
+var prefix = 'cc-bvw-view-handoff:', key = prefix + path, maxHtml = 1048576;
+function validToken(value) { return typeof value === 'string' && /^[A-Za-z0-9_-]{40,1800}$/.test(value); }
+function savedState(token) { return {ccBvwView:1, path:path, token:token}; }
+function transferId(){var bytes=new Uint8Array(16);crypto.getRandomValues(bytes);return Array.prototype.map.call(bytes,function(value){return ('0'+value.toString(16)).slice(-2);}).join('');}
+function takeHandoff() {
+    var value = sessionStorage.getItem(key);
+    for (var i=sessionStorage.length-1;i>=0;i--) { var name=sessionStorage.key(i); if(name && name.indexOf(prefix)===0) sessionStorage.removeItem(name); }
+    return value;
+}
+function notice(message, recovery) {
+    function show() {
+        var box=document.getElementById('cc-view-status');
+        if(!box) { box=document.createElement('p');box.id='cc-view-status';box.setAttribute('role','status');document.body.appendChild(box); }
+        box.textContent=message;
+        if(recovery && !document.getElementById('cc-view-recovery')) {
+            var a=document.createElement('a');a.id='cc-view-recovery';var clubPage=/^cb[a-z]+\.php$/.test(location.pathname.split('/').pop());a.href=clubPage?'cbdet.php':'tmpla.php';a.textContent=clubPage?'Vereine erneut öffnen':'Spielbetrieb erneut öffnen';
+            a.onclick=function(){try{history.replaceState(null,'',location.pathname);}catch(error){}};
+            document.body.appendChild(a);
+        }
+    }
+    if(document.body) show(); else setTimeout(function(){notice(message,recovery);},0);
+}
+if(config.mode==='navigate') {
+    if(window.__ccViewNavigationInstalled) return;
+    window.__ccViewNavigationInstalled=true;
+    var nativeSubmit=HTMLFormElement.prototype.submit, pending=null, sequence=0, leaving=false,historyReloadTarget=null;
+    var installedState=history.state;
+    var documentToken=installedState && installedState.ccBvwView===1 && installedState.path===path && validToken(installedState.token)?installedState.token:null;
+    function cancelPending(){++sequence;if(pending){clearTimeout(pending.timer);pending.controller.abort();pending.form.removeAttribute('aria-busy');pending=null;}}
+    function reconcileHistory(){
+        // pushState can leave entries associated with one Document. Its rendered
+        // token is immutable even when traversal changes history.state underneath it.
+        cancelPending();
+        var entry=history.state, address=new URL(location.href);
+        var valid=!address.search && !address.hash && entry && entry.ccBvwView===1 && entry.path===address.pathname && validToken(entry.token) && config.pages.indexOf(address.pathname.split('/').pop())>=0;
+        if(valid && (entry.token!==documentToken || address.pathname!==path)){
+            var target=address.pathname+'|'+entry.token;
+            if(historyReloadTarget===target)return;
+            historyReloadTarget=target;leaving=true;
+            try{location.reload();}catch(error){historyReloadTarget=null;leaving=false;notice('Die Ansicht konnte nicht wiederhergestellt werden. Bitte neu laden.',true);}
+            return;
+        }
+        historyReloadTarget=null;leaving=false;
+        if(!valid && documentToken)notice('Diese Ansicht hat keinen wiederherstellbaren Verlauf. Bitte über die Navigation erneut öffnen.',true);
+    }
+    function candidate(form,submitter) {
+        if(!(form instanceof HTMLFormElement) || !(form.name==='cc' || /^cc-tm-post-/.test(form.id) || form.getAttribute('data-cc-view-nav')==='1')) return null;
+        var action=submitter && submitter.hasAttribute('formaction')?submitter.formAction:form.action;
+        var method=submitter && submitter.hasAttribute('formmethod')?submitter.formMethod:form.method;
+        var target=submitter && submitter.hasAttribute('formtarget')?submitter.formTarget:form.target;
+        var enctype=submitter && submitter.hasAttribute('formenctype')?submitter.formEnctype:form.enctype;
+        if(String(method).toLowerCase()!=='post' || (target && target!=='_self') || enctype!=='application/x-www-form-urlencoded' || (submitter && submitter.type==='image'))return null;
+        var url=new URL(action,location.href), page=url.pathname.split('/').pop();
+        if(url.origin!==current.origin || url.username || url.password || url.search || url.hash || url.pathname.slice(0,url.pathname.lastIndexOf('/')+1)!==path.slice(0,path.lastIndexOf('/')+1) || config.pages.indexOf(page)<0 || page==='tmrep.php')return null;
+        var data=new FormData(form), values={}, body=new URLSearchParams(), count=0;
+        if(submitter && submitter.name)data.append(submitter.name,submitter.value);
+        for(var pair of data.entries()) {
+            var name=pair[0],value=pair[1];
+            if(typeof value!=='string' || config.fields.indexOf(name)<0 || Object.prototype.hasOwnProperty.call(values,name) || /[\x00-\x1f\x7f]/.test(value) || value.length>2048 || ++count>24)return null;
+            values[name]=value;body.append(name,value);
+        }
+        if(new TextEncoder().encode(JSON.stringify(values)).length>1024)return null;
+        return {url:url,body:body.toString()};
+    }
+    function begin(form,submitter) {
+        var selected;
+        try { selected=candidate(form,submitter);if(!selected)return false;
+            if(leaving || pending)return true;
+            // If storage is unavailable, preserve native submission before sending any fetch.
+            var probe=prefix+'probe';sessionStorage.setItem(probe,'1');sessionStorage.removeItem(probe);
+        } catch(error){return false;}
+        var job={id:++sequence,controller:new AbortController(),form:form};pending=job;
+        form.setAttribute('aria-busy','true');
+        job.timer=setTimeout(function(){if(pending===job && !leaving){cancelPending();notice('Die Ansicht hat zu lange gebraucht. Bitte erneut auswählen.',false);}},30000);
+        fetch(selected.url.pathname,{method:'POST',headers:{'Content-Type':'application/x-www-form-urlencoded;charset=UTF-8','Accept':'text/html','X-CC-View':'render'},credentials:'same-origin',cache:'no-store',redirect:'error',signal:job.controller.signal,body:selected.body})
+        .then(function(response){
+            if(!response.ok || response.redirected || !/^text\/html\b/i.test(response.headers.get('Content-Type')||'') || !validToken(response.headers.get('X-CC-View-Token')))throw new Error('response');
+            return response.text().then(function(html){return {html:html,token:response.headers.get('X-CC-View-Token')};});
+        }).then(function(result){
+            if(pending!==job || leaving || job.id!==sequence)return;
+            if(!result.html || result.html.length>maxHtml)throw new Error('size');
+            takeHandoff();
+            var id=transferId();
+            sessionStorage.setItem(prefix+selected.url.pathname,JSON.stringify({v:2,id:id,path:selected.url.pathname,source:current.href,token:result.token,html:result.html,expires:Date.now()+60000}));
+            leaving=true;
+            var pushed=false;
+            try{
+                if(selected.url.pathname===path){
+                    // Same-address navigation can retain the previous entry's state. Create the
+                    // desired entry explicitly, then reload it into a genuinely fresh document.
+                    var next=savedState(result.token);next.transfer=id;
+                    history.pushState(next,'',path);pushed=true;location.reload();
+                }else location.assign(selected.url.pathname);
+            }catch(error){leaving=false;sessionStorage.removeItem(prefix+selected.url.pathname);if(pushed)history.back();throw error;}
+        }).catch(function(error){
+            if(pending!==job || job.id!==sequence || leaving)return;
+            if(error.name!=='AbortError')notice('Die Ansicht konnte nicht geladen werden. Bitte erneut auswählen.',false);
+        }).finally(function(){clearTimeout(job.timer);if(pending===job && !leaving){pending=null;form.removeAttribute('aria-busy');}});
+        return true;
+    }
+    document.addEventListener('submit',function(event){if(event.defaultPrevented)return;if(begin(event.target,event.submitter||null))event.preventDefault();else cancelPending();});
+    HTMLFormElement.prototype.submit=function(){if(!begin(this,null)){cancelPending();return nativeSubmit.call(this);}};
+    document.addEventListener('click',function(event){
+        if(event.defaultPrevented || event.button!==0 || event.ctrlKey || event.metaKey || event.shiftKey || event.altKey)return;
+        var anchor=event.target && event.target.closest?event.target.closest('a[href]'):null;
+        if(anchor && (!anchor.target || anchor.target==='_self') && !anchor.hasAttribute('download'))cancelPending();
+    });
+    window.addEventListener('pagehide',function(){leaving=true;cancelPending();});
+    window.addEventListener('popstate',reconcileHistory);
+    window.addEventListener('pageshow',reconcileHistory);
+    document.addEventListener('keydown',function(event){if(event.key==='Escape' && pending && !leaving)cancelPending();});
+    return;
+}
+var completed=false,restoreTimer=null;
+var loadingTimer=setTimeout(function(){if(!completed)notice('Ansicht wird geladen …',false);},600);
+function fail(message){completed=true;clearTimeout(loadingTimer);clearTimeout(restoreTimer);notice(message,true);}
+function render(html,token){
+    completed=true;clearTimeout(loadingTimer);clearTimeout(restoreTimer);history.replaceState(savedState(token),'',path);
+    // Run outside the active head parser script, which can ignore document.open().
+    setTimeout(function(){document.open();document.write(html);document.close();},0);
+}
+try {
+    if(current.search || current.hash || path.split('/').pop()!==config.page)throw new Error('address');
+    if(config.mode==='bridge') {
+        if(!validToken(config.token))throw new Error('token');takeHandoff();
+        sessionStorage.setItem(key,JSON.stringify({path:path,token:config.token,expires:Date.now()+30000}));
+        location.replace(path);
+    } else {
+        var state=history.state, token=state && state.ccBvwView===1 && state.path===path && validToken(state.token)?state.token:null;
+        var handoff=takeHandoff(), data=null;
+        try {if(handoff)data=JSON.parse(handoff);}catch(error){}
+        var nav=performance.getEntriesByType('navigation')[0];
+        // Only the explicit same-address transfer can override an existing entry token.
+        // A reload's referrer may be inherited from an earlier document, so the random
+        // transfer ID, exact token and current URL bind this handoff instead.
+        var explicitTransfer=data && state && typeof state.transfer==='string' && /^[a-f0-9]{32}$/.test(state.transfer) && state.transfer===data.id && token===data.token && data.source===current.href && nav && (nav.type==='reload' || nav.type==='navigate');
+        var ordinaryTransfer=!token && (!nav || nav.type==='navigate') && data && data.source===document.referrer;
+        if(data && data.v===2 && (explicitTransfer || ordinaryTransfer) && data.path===path && new URL(data.source).origin===current.origin && data.expires>Date.now() && data.expires<=Date.now()+60000 && validToken(data.token) && typeof data.html==='string' && data.html.length>0 && data.html.length<=maxHtml) {
+            render(data.html,data.token);return;
+        }
+        if(!token && data && !data.v && document.referrer===current.origin+path && data.path===path && data.expires>Date.now() && data.expires<=Date.now()+30000 && validToken(data.token))token=data.token;
+        if(!token && !config.initial)throw new Error('missing');
+        if(token)history.replaceState(savedState(token),'',path);
+        var restoreController=new AbortController();
+        restoreTimer=setTimeout(function(){if(!completed){restoreController.abort();fail('Die Ansicht hat zu lange gebraucht. Bitte erneut öffnen oder neu laden.');}},30000);
+        fetch(path,{method:'POST',headers:{'Content-Type':'application/x-www-form-urlencoded;charset=UTF-8','Accept':'text/html','X-CC-View':token?'restore':'render'},credentials:'same-origin',cache:'no-store',redirect:'error',signal:restoreController.signal,body:token?'_cc_view='+token:'f=12'})
+        .then(function(response){
+            if(!response.ok){var error=new Error('response');error.status=response.status;throw error;}
+            var restored=response.headers.get('X-CC-View-Token');
+            if(!validToken(restored) || !/^text\/html\b/i.test(response.headers.get('Content-Type')||''))throw new Error('response');
+            return response.text().then(function(html){if(!completed)render(html,restored);});
+        }).catch(function(error){if(!completed)fail(error.status===410?'Diese Ansicht ist abgelaufen. Bitte über die Navigation erneut öffnen.':error.status===403?'Diese Ansicht gehört nicht zu diesem Browser. Bitte erneut öffnen.':error.status===429?'Zu viele Aufrufe. Bitte kurz warten und neu laden.':'Die Ansicht konnte nicht geladen werden. Bitte erneut öffnen oder neu laden.');});
+    }
+} catch(error){fail('Diese Ansicht hat keinen wiederherstellbaren Verlauf. Bitte über die Navigation erneut öffnen. JavaScript und Browserspeicher müssen verfügbar sein.');}
+})({"mode":"navigate","pages":["tmpla.php","tmteapla.php","tmtea.php","tmtearan.php","tmteaen.php","tmlearan.php","tmrep.php","cbdet.php","cbloc.php","cbdat.php","cbpre.php","cbtea.php","cbteapla.php","cbtearan.php","cbteadep.php","cbmemdet.php","cbmemdat.php","cbmemsta.php","cbmemdis.php","cbmemcom.php","cbmemcomb.php"],"fields":["p","f","b","s","l","st","grpid","t","spieler","disciplinId","highscore_id","a","m","pno","eps","d","gg","team","player","loc","pic","article","lastPageNo","nextPageNo","sk","w"]});</script></body></html>

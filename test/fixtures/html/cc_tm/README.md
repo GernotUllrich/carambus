@@ -52,3 +52,20 @@ Befund:
   (`League.staffel_key`/`expand_staffel`).
 - Berichts- und Team-Formulare der Staffel-Seite tragen die Staffel-ID ebenfalls (`…|362|12|9481`,
   `20-0-2026/2027-362-12-1713`).
+
+## Tabellen-Varianten (Stand 2026-12-06, Nachtrag 56-04b)
+
+Am 06.12. öffentlich per POST abgerufen (curl, 2 POSTs). Keine Kontaktdaten, nur CSS-Treffer `@media`/`@keyframes`.
+In der Nacht 06.12. scheiterten daran 10 Staffel-Ligen (BLVN 5, BVW 5).
+
+| Datei | POST | Inhalt |
+|---|---|---|
+| `tmpla_league_blvn_118.html` | `billard-niedersachsen.de/tmpla.php p=19\|0\|2026/2027\|118` | Verbandsliga (Pool), 3 Staffeln; Tabelle **ohne Wappen-Spalte** (9 statt 10 Spalten) |
+| `tmpla_league_bvw_346.html` | `westfalenbillard.net/tmpla.php p=12\|0\|2026/2027\|346` | Kreisliga (Dreiband), 2 Staffeln; **„Keine Tabelle verfügbar“** (Saison beginnt im Januar 2027) |
+
+Befund:
+
+- Der Tabellenkopf passt 1:1 auf die Datenzellen. Mit Wappen steht ein leerer Kopf vor „Mannschaft“ (DBU, NBV,
+  BVBW), ohne Wappen fehlt er (BLVN). Der Parser ordnet die Spalten deshalb über den Kopf zu.
+- Ohne Tabelle fehlen auch die Team-Links (`tmteapla`). Teams und Vereine kommen dann aus dem Spielplan (Name +
+  Wappen), nur die Team-`cc_id` fehlt.

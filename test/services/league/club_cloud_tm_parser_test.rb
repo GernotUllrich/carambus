@@ -230,6 +230,43 @@ class League::ClubCloudTmParserTest < ActiveSupport::TestCase
     assert_equal 9, P.parse_overview(html("tmpla_overview_bvbw.html")).leagues.find { |l| l.cc_id == 162 }.staffeln
   end
 
+  # --- Nachtrag 56-04b (Nacht 06.12.): Tabellen-Varianten, an denen die Staffel-Ligen BLVN/BVW scheiterten ----------
+
+  test "Tabelle ohne Wappen-Spalte (BLVN): Spalten über die Kopfzeile, nicht über feste Positionen" do
+    league = P.parse_league(html("tmpla_league_blvn_118.html"))
+
+    assert_equal 8, league.standings.size
+    first = league.standings.first
+    assert_equal [1, "1. PBV Delmenhorst 1", 6, 18, "+22", "35:13"],
+      [first.rank, first.team_name, first.played, first.points, first.diff, first.partien]
+    assert first.team_cc_id.positive?
+    assert_equal ["Nord", "Ost", "West"], league.staffeln.map(&:name)
+    assert league.teams.any? && league.parties.any?
+  end
+
+  test "Tabelle mit Wappen-Spalte liest sich unverändert" do
+    first = P.parse_league(html("tmpla_league_nbv_357.html")).standings.first
+
+    assert_equal [1, "PBC The Gamb", 5, 9, "+16", "28:12"],
+      [first.rank, first.team_name.first(12), first.played, first.points, first.diff, first.partien]
+  end
+
+  test "„Keine Tabelle verfügbar“ (Saison noch nicht begonnen, BVW): leere Tabelle, Spielplan wird gelesen" do
+    league = P.parse_league(html("tmpla_league_bvw_346.html"))
+
+    assert_empty league.standings
+    assert_empty league.teams, "Team-Links stehen nur in der Tabelle"
+    assert_equal ["A", "B"], league.staffeln.map(&:name)
+    assert league.parties.any?
+    assert league.parties.all? { |r| r.club_a_cc_id && r.club_b_cc_id }, "Vereine kommen aus den Wappen im Spielplan"
+  end
+
+  test "fehlende Tabelle ohne „Keine Tabelle verfügbar“ bleibt ein Fehler" do
+    page = html("tmpla_league_bvw_346.html").sub("Keine Tabelle verf&uuml;gbar", "Wartung")
+
+    assert_raises(P::UnexpectedPage) { P.parse_league(page) }
+  end
+
   test "Einzelligen haben keine Staffeln" do
     assert_empty P.parse_league(html("tmpla_league_220.html")).staffeln
     assert_empty P.parse_league(html("tmpla_league_nbv_357.html")).staffeln

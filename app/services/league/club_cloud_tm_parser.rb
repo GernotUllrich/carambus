@@ -89,9 +89,12 @@ module League::ClubCloudTmParser
         standings: [], teams: [], parties: [], source: source, staffeln: staffeln)
     end
 
+    # Team-Links (tmteapla) stehen nur in der Tabelle. Ohne Tabelle kommen Teams und Vereine aus dem Spielplan
+    # (Name + Wappen), nur die Team-cc_id fehlt dann.
+    standings = parse_standings(doc)
     LeaguePage.new(
       name: name, competition: competition, branch: branch,
-      standings: parse_standings(doc), teams: parse_teams(doc), parties: parse_schedule(doc), source: nil,
+      standings: standings, teams: standings.empty? ? [] : parse_teams(doc), parties: parse_schedule(doc), source: nil,
       staffeln: staffeln
     )
   end
@@ -254,17 +257,32 @@ module League::ClubCloudTmParser
 
   def last_p_field(p) = p.split(/[|-]/).last.to_i
 
+  STANDINGS_COLUMNS = %w[Platz Mannschaft S Pkt Diff Partien].freeze
+
+  # Spalten über die Kopfzeile: mit Wappen-Spalte (DBU/NBV/BVBW, leerer Kopf vor „Mannschaft") oder ohne (BLVN).
+  # Saison noch nicht begonnen ⇒ CC zeigt „Keine Tabelle verfügbar" statt der Tabelle ⇒ []. Jede andere
+  # fehlende Tabelle bleibt ein Fehler.
   def parse_standings(doc)
     table = find_table!(doc, "Liga-Seite (Tabelle)", /\APlatz\s+Mannschaft\s+S\s+G\s+U\s+V/)
+  rescue UnexpectedPage
+    return [] if doc.css("td").any? { |td| td.text.strip == "Keine Tabelle verfügbar" }
+
+    raise
+  else
+    header = table.css("> tr").find { |tr| tr.at_css("> th") }.css("> th").map { |th| th.text.strip.delete("¹²³.") }
+    col = STANDINGS_COLUMNS.to_h { |name| [name, header.index(name)] }
+    raise UnexpectedPage, "Liga-Seite: Tabellenkopf ohne #{col.select { |_, i| i.nil? }.keys.join(", ")}" if col.value?(nil)
+
     table.css("> tr").filter_map do |tr|
       tds = tr.css("> td")
-      next if tds.size < 10
+      next if tds.size < header.size
 
-      button = tds[2].at_css("button[form]")
+      button = tds[col["Mannschaft"]].at_css("button[form]")
       Standing.new(
-        rank: tds[0].text.to_i, team_name: tds[2].text.strip,
+        rank: tds[col["Platz"]].text.to_i, team_name: tds[col["Mannschaft"]].text.strip,
         team_cc_id: button && last_p_field(form_p(doc, button, "tmteapla.php")),
-        played: tds[3].text.to_i, points: tds[7].text.to_i, diff: tds[8].text.strip, partien: tds[9].text.strip
+        played: tds[col["S"]].text.to_i, points: tds[col["Pkt"]].text.to_i,
+        diff: tds[col["Diff"]].text.strip, partien: tds[col["Partien"]].text.strip
       )
     end.presence || raise(UnexpectedPage, "Liga-Seite: Tabelle ohne Zeilen")
   end
