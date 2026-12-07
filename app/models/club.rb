@@ -230,7 +230,9 @@ class Club < ApplicationRecord
       when "Verein"
         self.name = line.css("td:nth-child(2)").text.strip
       when "DBU-Nr."
-        self.dbu_nr = line.css("td:nth-child(2)").text.strip.to_i
+        # Plan 56-14: eine leere oder schon von einem anderen Verein getragene Nummer nicht übernehmen.
+        nr = line.css("td:nth-child(2)").text.strip.to_i
+        self.dbu_nr = nr if nr.positive? && !Club.where(dbu_nr: nr).where.not(id: id).exists?
       when "E-Mail"
         self.email = line.css("td:nth-child(2)").text.strip if line.css("td:nth-child(2)").text.strip.present?
       when "Webseite"
@@ -646,6 +648,10 @@ class Club < ApplicationRecord
     League.where(organizer_type: "Club", organizer_id: ids).find_each { |lg| lg.update(organizer_id: id) }
     Setting.where(club_id: ids).find_each { |st| st.update(club_id: id) }
     TournamentSeriesCc.where(club_id: ids.map(&:to_s)).find_each { |ts| ts.update(club_id: id.to_s) }
+    # Plan 56-14: CC-Listungen (lokale Scrape-Metadaten, kein Fremdschlüssel, keine Replikation) — sonst zeigt
+    # die Listung danach ins Leere und der nächste Scrape legt den Verein neu an. (region_id, cc_id) ist eindeutig,
+    # Slave- und Master-Einträge kollidieren also nie.
+    ClubCcEntry.where(club_id: ids).update_all(club_id: id)
     # Verein der Meldeliste (Plan 29-01): JSON in data, kein Fremdschluessel
     [Seeding, GameParticipation].each do |klass|
       klass.where("data LIKE ?", "%club_id%").find_each do |rec|

@@ -1021,13 +1021,11 @@ image/webp,image/apng,*/*;q=0.8,application/signed-exchange;v=b3;q=0.9"
             club_matches = Club.where("synonyms ilike ?", "%#{club_name.strip}%").to_a.select do |c|
               c.synonyms.split("\n").include?(club_name.strip)
             end
-            if club_matches.count > 1
-              club = club_matches.find { |c| c.region_id == region&.id }
-              club = club_matches.first if club.blank?
-            else
-              club = club_matches.first
-              club = Club.new(name: club_name, region:) if club.blank?
-            end
+            # Plan 56-14: zuerst über Kennungen — der Name allein legte bei jeder Umbenennung und jedem URL-Wechsel
+            # der CC einen zweiten Verein an (Prod 2026-12: 7 DBU-Nummern doppelt).
+            club = club_by_identity(club_cc_id, region, dbu_nr)
+            club ||= club_matches.find { |c| c.region_id == region&.id } if club_matches.count > 1
+            club ||= club_matches.first || Club.new(name: club_name, region:)
             next unless club.present?
 
             # Doppelmitgliedschaft (Verein auch in der CC seiner Heimat-Region gelistet): nur die Listung merken,
@@ -1053,10 +1051,11 @@ image/webp,image/apng,*/*;q=0.8,application/signed-exchange;v=b3;q=0.9"
               Rails.logger.info "===== scrape ===== MERGE-Kandidat #{club.name} [#{club.id}] / #{c.name} [#{c.id}] — " \
                                 "nicht automatisch zusammengeführt"
             end
-            if club_matches.count { |c| c.id != club.id }.zero?
+            if dbu_nr.to_i.positive? && Club.where(dbu_nr:).where.not(id: club.id).exists?
+              Rails.logger.info "===== scrape ===== dbu_nr-Kollision #{dbu_nr}: #{club.name} [#{club.id}] / " \
+                                "#{Club.where(dbu_nr:).where.not(id: club.id).pluck(:id)} — nicht übernommen"
+            elsif dbu_nr.to_i.positive?
               club.assign_attributes(dbu_nr:)
-            else
-              Rails.logger.info "===== scrape ===== Error ba_id problem cannot merge #{club_matches.map(&:id)} to #{id}"
             end
             club.source_url = club_url
             if club.changed?
@@ -1105,6 +1104,15 @@ image/webp,image/apng,*/*;q=0.8,application/signed-exchange;v=b3;q=0.9"
     club = Club.find_by(region_id: id, cc_id: cc_id, source_url: club_url)
     club.present? && club.shortname == shortname && club.address.present? &&
       club.id % KNOWN_CLUB_ROTATION != today.yday % KNOWN_CLUB_ROTATION
+  end
+
+  # Plan 56-14: bekannten Verein über Kennungen finden — Listung in DIESER CC, dann (Region, cc_id), dann eine
+  # eindeutige DBU-Vereinsnummer (bundesweit; ba_id ist ein BillardArea-Relikt und der CC unbekannt).
+  # Mehrdeutige Treffer zählen nicht: lieber Synonym-Suche wie bisher als den falschen Verein überschreiben.
+  def club_by_identity(cc_id, region, dbu_nr)
+    ClubCcEntry.club_for(id, cc_id) ||
+      Club.where(region_id: region.id, cc_id: cc_id).to_a.then { |cs| cs.first if cs.one? } ||
+      (dbu_nr.to_i.positive? && Club.where(dbu_nr: dbu_nr).to_a.then { |cs| cs.first if cs.one? }) || nil
   end
 
   def source
