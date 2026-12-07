@@ -143,11 +143,15 @@ class Tournament::PublicCcScraper < ApplicationService
     # liefert CC ein FREMDES Turnier. Bevor wir dessen Detaildaten übernehmen, prüfen
     # wir den Turniertitel der geholten Seite gegen das erwartete Turnier — sonst Abbruch
     # (sonst bekommt z.B. ein Test-Cadre die Daten eines fremden Vorgabepokals).
+    # Eine Umbenennung in der CC (gleiches Turnier, neuer Titel) wird übernommen — siehe page_belongs_to_tournament?.
     norm_title = ->(s) { s.to_s.gsub(nbsp, " ").gsub(/\s+/, " ").strip }
-    page_title = detail_table.andand.css("tr").to_a.map { |tr|
+    detail_rows = detail_table.andand.css("tr").to_a
+    page_title = detail_rows.map { |tr|
       [norm_title.call(tr.css("td")[0].andand.text), tr.css("td")[1].andand.text]
     }.to_h["Turnier"]
-    if page_title.present? && norm_title.call(page_title) != norm_title.call(@tournament.title)
+    page_date_td = detail_rows.find { |tr| norm_title.call(tr.css("td")[0].andand.text) == "Datum" }&.css("td")&.[](1)
+    page_start = page_date_td && self.class.parse_start_time(page_date_td.inner_html)
+    if page_title.present? && !page_belongs_to_tournament?(norm_title.call(page_title), page_start, tc)
       Rails.logger.error "===== scrape ===== ABBRUCH: cc_id #{tournament_cc_id} liefert Turnier " \
         "'#{norm_title.call(page_title)}' statt erwartetem '#{@tournament.title}' " \
         "(Tournament[#{@tournament.id}] — cc_id-Drift?). Keine Datenübernahme, tc.cc_id prüfen/aktualisieren."
@@ -576,6 +580,26 @@ class Tournament::PublicCcScraper < ApplicationService
   end
 
   private
+
+  # Gehört die geholte Detailseite zu @tournament? Gleicher Titel ⇒ ja. Sonst nur bei belegter Umbenennung in der CC
+  # (Nacht 07.12.2026: 42 Turniere hingen fest, weil Tournament#title nie nachgeführt wurde):
+  #   - Startdatum der Seite = Turnierdatum (gleicher Tag) — eine fremd vergebene cc_id zeigt fast immer anders,
+  #   - Seitentitel = Listentitel derselben cc_id (tc.name, aus der aktuellen Turnierliste),
+  #   - kein anderes Turnier desselben Veranstalters/derselben Saison trägt den neuen Titel schon.
+  # Dann wird der neue Titel übernommen (gespeichert mit dem Turnier); sonst Abbruch wie bisher (cc_id-Drift-Schutz).
+  def page_belongs_to_tournament?(page_title, page_start, tc)
+    old_title = @tournament.title.to_s.squish
+    return true if page_title == old_title
+    return false if page_start.nil? || @tournament.date.nil? || page_start.to_date != @tournament.date.to_date
+    return false unless tc.andand.name.to_s.squish == page_title
+    return false if Tournament.where(season_id: @tournament.season_id, organizer: @tournament.organizer, title: page_title)
+      .where.not(id: @tournament.id).exists?
+
+    Rails.logger.info "===== scrape ===== Umbenennung übernommen: Tournament[#{@tournament.id}] cc_id #{tc.cc_id} " \
+      "'#{old_title}' → '#{page_title}'"
+    @tournament.title = page_title
+    true
+  end
 
   # Seeding-State aus den CC-Quellen (Plan 56-09, Variante A). CC-Ablauf (Betreiber 2026-12-04):
   # Meldeliste bis Meldeschluss; Gemeldete werden schon vorab Teilnehmer, Nachmeldungen kommen direkt
