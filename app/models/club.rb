@@ -295,7 +295,8 @@ class Club < ApplicationRecord
         cc_id = member.pass_nr
         player_url = client.url_for("cbmemdet.php", a: ref, m: cc_id)
         info = ClubCloudPublicClient.details(client.member_doc(ref, cc_id).css("aside table.silver")[1])
-        dbu_nr = info["DBU-Nr."]&.text&.strip&.to_i
+        # Leeres Feld = Mitglied ohne DBU-Nr. ⇒ nil (nicht "".to_i = 0, das 850 Spieler auf Prod teilten)
+        dbu_nr = info["DBU-Nr."]&.text.to_s.strip.presence&.to_i
         lastname, firstname = member.name.split(",").map(&:strip)
         name_ = info["Name"]&.text&.squish.presence || [firstname, lastname].compact.join(" ")
         player = if opts[:called_from_portal]
@@ -313,10 +314,12 @@ class Club < ApplicationRecord
                    p
                  else
                    p1 = existing_member_player(cc_id, dbu_nr, name_, season)
-                   p1 ||= Player.where(firstname: firstname, lastname: lastname, fl_name: name_, type: nil,
-                                       ba_id: dbu_nr).first
-                   p1 ||= Player.where(firstname: firstname, lastname: lastname, fl_name: name_, type: nil,
-                                       dbu_nr: dbu_nr).first
+                   if dbu_nr
+                     p1 ||= Player.where(firstname: firstname, lastname: lastname, fl_name: name_, type: nil,
+                                         ba_id: dbu_nr).first
+                     p1 ||= Player.where(firstname: firstname, lastname: lastname, fl_name: name_, type: nil,
+                                         dbu_nr: dbu_nr).first
+                   end
                    p1 ||= Player.joins(season_participations: %i[club season])
                                 .where(fl_name: name_, type: nil)
                                 .where(seasons: { id: season.id })
@@ -342,7 +345,7 @@ class Club < ApplicationRecord
             Rails.logger.info "===== scrape ===== New Player #{player.firstname} #{player.lastname}"
           end
           player.cc_id = cc_id unless opts[:called_from_portal]
-          player.dbu_nr = dbu_nr
+          player.dbu_nr = dbu_nr if dbu_nr # eine bekannte Nummer nie durch ein leeres Feld löschen
           player.source_url = player_url
           player.region_id = self.region_id
           player.save if player.changed?

@@ -138,7 +138,7 @@ module League::ClubCloudTmParser
       form = doc.at_css("form##{button["form"]}")
       next unless form && form["action"] == "cbmemsta.php"
 
-      [button.text.strip, form.at_css("input[name=m]")["value"].to_i]
+      [button.text.strip, form.at_css("input[name=m]")&.[]("value").to_s.strip.presence&.to_i]
     end.uniq.map do |name, dbu_nr|
       status, rank = member_details(doc, name)
       Member.new(name: name, dbu_nr: dbu_nr, status: status, rank: rank)

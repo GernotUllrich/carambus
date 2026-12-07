@@ -153,7 +153,7 @@ class League::ClubCloudScraper < ApplicationService
     return by_season.first if by_season.size == 1
 
     member = tm_kader(team, missing)&.members&.find { |m| Player.normalize_fl_name(m.name) == Player.normalize_fl_name(name) }
-    by_dbu = member ? singles.where(dbu_nr: member.dbu_nr).to_a : []
+    by_dbu = member&.dbu_nr.to_i.positive? ? singles.where(dbu_nr: member.dbu_nr).to_a : []
     return by_dbu.first if by_dbu.size == 1
 
     missing << name

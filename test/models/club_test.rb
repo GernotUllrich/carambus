@@ -63,10 +63,11 @@ class ClubTest < ActiveSupport::TestCase
   class FakeCcClient
     attr_reader :member_calls
 
-    def initialize(members, budget = nil)
+    def initialize(members, budget = nil, dbu: {})
       @members = members
       @member_calls = 0
       @budget = budget
+      @dbu = dbu # Pass-Nr. → angezeigte DBU-Nr. (Standard: Pass-Nr.)
     end
 
     def url_for(page, **params) = "https://cc.example/#{page}?#{params.to_query}"
@@ -80,7 +81,7 @@ class ClubTest < ActiveSupport::TestCase
     def member_doc(_cc_id, pass)
       @member_calls += 1
       @budget[:left] -= 1 if @budget # wie ClubCloudPublicClient#post
-      Nokogiri::HTML("<aside><table class='silver'></table><table class='silver'><tr><td>DBU-Nr.</td><td>#{pass}</td></tr></table></aside>")
+      Nokogiri::HTML("<aside><table class='silver'></table><table class='silver'><tr><td>DBU-Nr.</td><td>#{@dbu.fetch(pass, pass)}</td></tr></table></aside>")
     end
   end
 
@@ -113,8 +114,8 @@ class ClubTest < ActiveSupport::TestCase
   # Liste „Nachname, Vorname" teilt „Tazwar, Toki Md" in firstname „Toki Md"; neu angelegt wurde am ERSTEN
   # Leerzeichen („Toki" / „Md Tazwar"). Die Suche mit der Listen-Aufteilung fand ihn danach nicht mehr.
 
-  def scrape_members(club, members)
-    club.scrape_club(Season.current_season, 1, "https://cc.example/", client: FakeCcClient.new(members),
+  def scrape_members(club, members, dbu: {})
+    club.scrape_club(Season.current_season, 1, "https://cc.example/", client: FakeCcClient.new(members, dbu: dbu),
       player_details: true, force: true)
   end
 
@@ -146,6 +147,29 @@ class ClubTest < ActiveSupport::TestCase
     Player.create!(firstname: "Toki", lastname: "Md Tazwar", cc_id: 10_298, dbu_nr: 1, region: regions(:bbv))
     assert_difference -> { Player.count }, 1 do
       scrape_members(club, [[10_298, "Tazwar, Toki Md"]])
+    end
+  end
+
+  # --- Leeres CC-Feld „DBU-Nr.“: kein "".to_i = 0 (Prod 12/2026: 850 Spieler mit dbu_nr 0) ---
+
+  test "Mitglieder-Scrape: leere DBU-Nr. ⇒ neuer Spieler ohne dbu_nr (nil, nicht 0)" do
+    club = budget_club
+    scrape_members(club, [[10_378, "Donnerstag, Lio"]], dbu: {10_378 => ""})
+    assert_nil Player.find_by!(cc_id: 10_378, fl_name: "Lio Donnerstag").dbu_nr
+  end
+
+  test "Mitglieder-Scrape: leere DBU-Nr. löscht eine bekannte Nummer nicht" do
+    club = budget_club
+    lio = Player.create!(firstname: "Lio", lastname: "Donnerstag", cc_id: 10_378, dbu_nr: 4711, region: club.region)
+    scrape_members(club, [[10_378, "Donnerstag, Lio"]], dbu: {10_378 => ""})
+    assert_equal 4711, lio.reload.dbu_nr
+  end
+
+  test "Mitglieder-Scrape: leere DBU-Nr. findet keinen namensgleichen Spieler ohne Nummer anderswo" do
+    club = budget_club
+    Player.create!(firstname: "Lio", lastname: "Donnerstag", region: regions(:bbv))
+    assert_difference -> { Player.count }, 1 do
+      scrape_members(club, [[10_378, "Donnerstag, Lio"]], dbu: {10_378 => ""})
     end
   end
 end

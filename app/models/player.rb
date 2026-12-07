@@ -76,6 +76,8 @@ class Player < ApplicationRecord
 
   before_save do
     self.fl_name = "#{firstname} #{lastname}".strip
+    # Leeres CC-Feld „DBU-Nr.“ wurde per "".to_i zu 0 (Prod 12/2026: 850 Spieler); 0 ist keine DBU-Nr.
+    self.dbu_nr = nil if dbu_nr == 0
   end
 
   # Plan 56-10: Derselbe mehrteilige Name kommt je Quelle verschieden in Vor-/Nachname zerlegt an
@@ -486,7 +488,7 @@ class Player < ApplicationRecord
                 when "Pass-Nr."
                   pass_nr = tr_d.css("td")[1].text.strip.to_i
                 when "DBU-Nr."
-                  dbu_nr = tr_d.css("td")[1].text.strip.to_i
+                  dbu_nr = tr_d.css("td")[1].text.strip.presence&.to_i
                 when "Vereine"
                   club_links = tr_d.css("td")[1].css("a")
                   club_links.each do |club_link|

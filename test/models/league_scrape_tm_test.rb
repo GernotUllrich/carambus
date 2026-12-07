@@ -504,6 +504,21 @@ class LeagueScrapeTmTest < ActiveSupport::TestCase
     assert_equal count, Player.count
   end
 
+  test "Einzelspiele: Kader ohne DBU-Nr. ⇒ keine Suche nach dbu_nr nil, Partie ungeschrieben" do
+    players = players_9220(skip: ["Volkan Cetin"])
+    dreiband
+    buer_p = P.parse_league(LEAGUE_220).teams.find { |t| t.name == "BC GT Buer 1" }.p
+    kader = File.read(DIR.join("tmtea_220_1430.html")).gsub("Markus Wirgs", "Volkan Cetin")
+      .gsub('name="m" value="117480"', 'name="m" value=""')
+    # Genau ein fremder Spieler ohne Nummer: ohne Guard wäre er der Treffer für where(dbu_nr: nil).
+    players["Volkan Cetin"].update!(dbu_nr: 555)
+    Player.where(dbu_nr: nil).find_each.with_index { |pl, i| pl.update_columns(dbu_nr: 900_000 + i) }
+    Player.create!(id: BASE + 299, firstname: "Fremd", lastname: "Ohne Nummer")
+    run_tm(reports: {REPORT_9220 => "tmrep_220_9220.pdf"}, pages: {"10|0|2026/2027|220" => LEAGUE_220, buer_p => kader})
+
+    assert_empty party_9220.party_games
+  end
+
   test "Einzelspiele: ein unauflösbarer Spieler ⇒ ganze Partie ungeschrieben, kein Player angelegt" do
     players_9220(skip: ["Hakan Celik"])
     dreiband
