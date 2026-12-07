@@ -42,7 +42,139 @@ class League::ClubCloudScraper < ApplicationService
     {teams: teams.size, parties: page.parties.size, skipped: outcomes.count(:skipped), byes: byes}
   end
 
+  REPORT_FAILED_TTL = 7.days
+  REPORT_UNRESOLVED_TTL = 2.days # Spieler kommen über den nächtlichen Vereins-Scrape nach
+
+  # Plan 56-03d: Einzelspiele aus dem PDF-Spielbericht — je Partie EINMAL: nur gespielte Partien (Ergebnis +
+  # Berichts-ID) ohne PartyGames. Unabhängig vom Change-Gate (eine Partie mit Ergebnis ändert den Spielplan nicht
+  # mehr, ihre Einzelspiele können trotzdem fehlen). `client.budget` ist das Berichts-Budget (auch Kader-POSTs).
+  # Alles oder nichts je Partie: Prüfung (Ergebnis, Teams, Disziplin) und Spielerauflösung vor dem Schreiben;
+  # es werden keine Player angelegt (Dubletten, 56-10/11). Fehlschlag ⇒ Sperre im Cache (keine DB-Änderung, keine Version).
+  def scrape_reports_from_tm_page(page, client:, cache: Rails.cache)
+    @region_id = ((@league.organizer_type == "Region") ? @league.organizer_id : nil)
+    @global_context = @region_id == League::DBU_ID
+    @tm_client = client
+    @kader = {}
+    @team_p = page.teams.to_h { |t| [t.name, t.p] }
+    counts = Hash.new(0)
+    rows = page.parties.select { |r| r.report_cc_id.to_i.positive? && r.report_p.present? && r.result.present? }
+    parties = @league.parties.where(cc_id: rows.map(&:report_cc_id)).index_by(&:cc_id)
+    done = PartyGame.where(party_id: parties.values.map(&:id)).distinct.pluck(:party_id).to_set
+    rows.each do |row|
+      party = parties[row.report_cc_id]
+      next if party.nil? || done.include?(party.id) || cache.exist?(report_cache_key(party))
+
+      if client.budget && client.budget[:left] < 1
+        client.budget[:deferred] += 1
+        counts[:deferred] += 1
+        next
+      end
+      counts[:reports] += 1
+      outcome = tm_report(party, row, cache)
+      counts[outcome] += 1
+    end
+    counts
+  end
+
   private
+
+  def report_cache_key(party) = "tm_report_failed:#{party.id}"
+
+  # :written / :unresolved / :failed / :deferred
+  def tm_report(party, row, cache)
+    parser = League::ClubCloudTmParser
+    report = parser.parse_report_pdf(@tm_client.tm_report_pdf(row.report_p))
+    tm_report_check!(party, report)
+    disciplines = report.games.to_h do |g|
+      name = parser.legacy_discipline(g)
+      found = Discipline.where(name: name).to_a
+      raise parser::UnexpectedPage, "Disziplin #{name.inspect} #{found.size}× vorhanden" unless found.size == 1
+
+      [g.seqno, found.first]
+    end
+    missing = []
+    games = report.games.map do |g|
+      a = g.players_a.map { |n| tm_report_player(n, party.league_team_a, missing) }
+      b = g.players_b.map { |n| tm_report_player(n, party.league_team_b, missing) }
+      [g, a, b]
+    end
+    if missing.include?(:deferred) # Kader-POST ohne Budget: Bericht beim nächsten Lauf erneut
+      @tm_client.budget[:deferred] += 1
+      return :deferred
+    end
+
+    if missing.any?
+      Rails.logger.info "==== scrape ==== Partie #{party.cc_id} (#{@league.name}): Spieler nicht auflösbar " \
+                        "#{missing.uniq.join(", ")} — Einzelspiele nicht geschrieben"
+      cache.write(report_cache_key(party), true, expires_in: REPORT_UNRESOLVED_TTL)
+      return :unresolved
+    end
+
+    PartyGame.transaction do
+      games.each do |g, a, b|
+        game = PartyGame.find_or_initialize_by(party_id: party.id, seqno: g.seqno)
+        game.assign_attributes(name: parser.legacy_game_name(g), discipline_id: disciplines[g.seqno].id,
+          player_a_id: Player.team_from_players(a)&.id, player_b_id: Player.team_from_players(b)&.id,
+          data: {"result" => parser.legacy_game_result(g)})
+        next unless game.changed?
+
+        game.region_id = @region_id
+        game.global_context = @global_context
+        game.save!
+      end
+    end
+    :written
+  rescue League::ClubCloudTmParser::UnexpectedPage, ClubCloudPublicClient::Error => e
+    Rails.logger.warn "==== scrape ==== Partie #{party.cc_id} (#{@league.name}): Spielbericht " \
+                      "#{e.class.name.demodulize} #{e.message} — 7 Tage gesperrt"
+    cache.write(report_cache_key(party), true, expires_in: REPORT_FAILED_TTL)
+    :failed
+  end
+
+  def tm_report_check!(party, report)
+    unexpected = League::ClubCloudTmParser::UnexpectedPage
+    unless report.result == party.data["result"]
+      raise unexpected, "Ergebnis #{report.result} ≠ Partie #{party.data["result"]}"
+    end
+    # Leerzeichen normalisiert: die Liga-Seite (HTML) liefert z. B. „PBC  Völklingen 4“, das PDF „PBC Völklingen 4“.
+    teams = [party.league_team_a&.name, party.league_team_b&.name]
+    unless teams.map(&:to_s).map(&:squish) == [report.team_a_name, report.team_b_name].map(&:squish)
+      raise unexpected, "Teams #{report.team_a_name} / #{report.team_b_name} ≠ Partie #{teams.join(" / ")}"
+    end
+  end
+
+  # Ohne POST: genau ein Spieler dieses Namens mit Saison-Teilnahme beim Verein des Teams. Sonst Kader (tmtea,
+  # einmal je Team und Lauf): Name → DBU-Nr. → genau ein Spieler. Nicht auflösbar ⇒ Name in `missing`.
+  def tm_report_player(name, team, missing)
+    singles = Player.where("players.type IS NULL OR players.type <> 'Team'")
+    by_season = singles.joins(:season_participations)
+      .where(season_participations: {season_id: @league.season_id, club_id: team.club_id})
+      .with_fl_name(name).distinct.to_a
+    return by_season.first if by_season.size == 1
+
+    member = tm_kader(team, missing)&.members&.find { |m| Player.normalize_fl_name(m.name) == Player.normalize_fl_name(name) }
+    by_dbu = member ? singles.where(dbu_nr: member.dbu_nr).to_a : []
+    return by_dbu.first if by_dbu.size == 1
+
+    missing << name
+    nil
+  end
+
+  def tm_kader(team, missing)
+    return @kader[team.id] if @kader.key?(team.id)
+
+    p = @team_p[team.name]
+    return @kader[team.id] = nil unless p
+
+    if @tm_client.budget && @tm_client.budget[:left] < 1
+      missing << :deferred
+      return nil
+    end
+    @kader[team.id] = League::ClubCloudTmParser.parse_team(@tm_client.tm_post("tmtea.php", p))
+  rescue League::ClubCloudTmParser::UnexpectedPage, ClubCloudPublicClient::Error => e
+    Rails.logger.info "==== scrape ==== Kader #{team.name}: #{e.class.name.demodulize} #{e.message}"
+    @kader[team.id] = nil
+  end
 
   # Bestehendes Team per Name; nur ein neues Team braucht den Verein. Wappen-ID = Vereins-cc_id der Region-CC,
   # in der DBU-CC die DBU-Nr. (Vereine gehören dort zu ihren Landesverbänden, nicht zur DBU-Region).

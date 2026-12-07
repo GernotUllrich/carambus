@@ -20,11 +20,19 @@ class LeagueScrapeTmTest < ActiveSupport::TestCase
     attr_accessor :budget
     attr_reader :posts
 
-    def initialize(budget, overview: "tmpla_overview_empty.html", pages: {"10|0|2026/2027|220" => LEAGUE_220})
+    def initialize(budget, overview: "tmpla_overview_empty.html", pages: {"10|0|2026/2027|220" => LEAGUE_220}, reports: {})
       @budget = budget
       @overview = overview
       @pages = pages
+      @reports = reports
       @posts = []
+    end
+
+    # 56-03d: Spielbericht-PDF; unbekannter Bericht ⇒ Fehlerseite (kein PDF).
+    def tm_report_pdf(p)
+      @posts << ["tmrep.php", p]
+      @budget[:left] -= 1
+      @reports[p] ? File.binread(DIR.join(@reports[p])) : "Forbidden"
     end
 
     def tm_overview
@@ -55,9 +63,11 @@ class LeagueScrapeTmTest < ActiveSupport::TestCase
     @club_of_team = league_220.teams.to_h { |t| [t.name, @clubs[t.club_cc_id]] }
   end
 
-  def run_tm(budget = {left: 100, deferred: 0}, region: @region, details: true, **client_opts)
+  def run_tm(budget = {left: 100, deferred: 0}, region: @region, details: true, report_budget: nil,
+    cache: ActiveSupport::Cache::MemoryStore.new, **client_opts)
     client = FakeClient.new(budget, **client_opts)
-    League.scrape_leagues_from_cc_tm(region, @season, league_details: details, tm_client: client, post_budget: budget)
+    League.scrape_leagues_from_cc_tm(region, @season, league_details: details, tm_client: client, post_budget: budget,
+      report_budget: report_budget, report_failure_cache: cache)
     client
   end
 
@@ -411,5 +421,209 @@ class LeagueScrapeTmTest < ActiveSupport::TestCase
     assert_equal [a.id, b.id], staffel_ids(nbv)
     assert_empty a.reload.parties
     refute ScrapeFingerprint.where(scope: "standings", fingerprintable: [a, b]).exists?
+  end
+
+  # --- 56-03d: Einzelspiele aus dem PDF-Spielbericht ------------------------------------------------------
+
+  REPORT_9220 = "10||2026/2027|220|0|9220"
+  # Golden 9220 wie in test/services/league/club_cloud_tm_parser_test.rb (Prod, alter Weg).
+  GOLDEN_9220 = [
+    [1, "Spiel 1::Dreiband groß", "Volkan Cetin", "Ömer Karakurt",
+      {"Ergebnis:" => "0:1", "Punkte:" => "19:40", "Aufn.:" => "16", "HS:" => "4/10", "GD:" => "1.187/2.500"}],
+    [2, "Spiel 2::Dreiband groß", "Ramazan Durdu", "Radek Novak",
+      {"Ergebnis:" => "0:1", "Punkte:" => "37:40", "Aufn.:" => "32", "HS:" => "5/7", "GD:" => "1.156/1.250"}],
+    [3, "Spiel 3::Dreiband groß", "Stefan Lenting", "Markus Schönhoff",
+      {"Ergebnis:" => "1:0", "Punkte:" => "40:14", "Aufn.:" => "31", "HS:" => "7/4", "GD:" => "1.290/0.451"}],
+    [4, "Spiel 4::Dreiband groß", "Stefan Dirks", "Hakan Celik",
+      {"Ergebnis:" => "1:1", "Punkte:" => "40:40", "Aufn.:" => "40", "HS:" => "7/5", "GD:" => "1.000/1.000"}]
+  ].freeze
+  HOME_9220 = ["Volkan Cetin", "Ramazan Durdu", "Stefan Lenting", "Stefan Dirks"].freeze
+  GUEST_9220 = ["Ömer Karakurt", "Radek Novak", "Markus Schönhoff", "Hakan Celik"].freeze
+
+  # Spieler der Partie 9220 mit Saison-Teilnahme beim Verein ihres Teams; skip: Namen ohne Teilnahme.
+  def players_9220(skip: [])
+    {"BC GT Buer 1" => HOME_9220, "1. BC Magdeburg 1" => GUEST_9220}.flat_map do |team, names|
+      names.map.with_index do |name, i|
+        first, last = name.split(" ", 2)
+        player = Player.create!(id: BASE + 200 + (team.start_with?("BC") ? 0 : 10) + i, firstname: first, lastname: last)
+        unless skip.include?(name)
+          SeasonParticipation.create!(id: BASE + 300 + player.id - BASE, player: player, season: @season,
+            club: @club_of_team[team])
+        end
+        [name, player]
+      end
+    end.to_h
+  end
+
+  def dreiband
+    Discipline.find_by(name: "Dreiband groß") || Discipline.create!(id: BASE + 50, name: "Dreiband groß")
+  end
+
+  def party_9220 = league_220.parties.find_by(cc_id: 9220)
+
+  test "Einzelspiele: Bericht 9220 ⇒ 4 PartyGames wie der alte Weg (Golden), Versionen mit region_id" do
+    players = players_9220
+    discipline = dreiband
+    client = run_tm(reports: {REPORT_9220 => "tmrep_220_9220.pdf"})
+
+    games = party_9220.party_games.order(:seqno)
+    assert_equal [1, 2, 3, 4], games.map(&:seqno)
+    assert_equal GOLDEN_9220.map { |g| [g[0], g[1], players[g[2]].id, players[g[3]].id, g[4]] },
+      games.map { |g| [g.seqno, g.name, g.player_a_id, g.player_b_id, g.data["result"]] }
+    assert games.all? { |g| g.discipline_id == discipline.id && g.region_id == @region.id }
+    assert PaperTrail::Version.where(item_type: "PartyGame", item_id: games.map(&:id)).all? { |v| v.region_id == @region.id }
+    assert_equal 1, client.posts.count { |page, p| page == "tmrep.php" && p == REPORT_9220 }
+  end
+
+  test "Einzelspiele: zweiter Lauf holt keinen Bericht und erzeugt 0 Versionen; Partie ohne Ergebnis nie" do
+    players_9220
+    dreiband
+    run_tm(reports: {REPORT_9220 => "tmrep_220_9220.pdf"})
+
+    before = PaperTrail::Version.count
+    client = run_tm(reports: {REPORT_9220 => "tmrep_220_9220.pdf"})
+    assert_equal 0, PaperTrail::Version.count - before
+    refute client.posts.any? { |page, p| page == "tmrep.php" && p == REPORT_9220 }, "Bericht nur einmal"
+    future = league_220.parties.select { |pa| pa.data["result"].blank? }.map(&:cc_id)
+    assert future.any?
+    refute client.posts.any? { |page, p| page == "tmrep.php" && future.include?(p.split("|").last.to_i) }
+  end
+
+  test "Einzelspiele: Spieler ohne Saison-Teilnahme über den Kader (tmtea) per DBU-Nr.; kein Player angelegt" do
+    players = players_9220(skip: ["Volkan Cetin"])
+    players["Volkan Cetin"].update!(dbu_nr: 117_480)
+    dreiband
+    buer_p = P.parse_league(LEAGUE_220).teams.find { |t| t.name == "BC GT Buer 1" }.p
+    kader = File.read(DIR.join("tmtea_220_1430.html")).gsub("Markus Wirgs", "Volkan Cetin")
+    count = Player.count
+    client = run_tm(reports: {REPORT_9220 => "tmrep_220_9220.pdf"},
+      pages: {"10|0|2026/2027|220" => LEAGUE_220, buer_p => kader})
+
+    assert_equal players["Volkan Cetin"].id, party_9220.party_games.find_by(seqno: 1).player_a_id
+    assert_equal 1, client.posts.count { |page, _| page == "tmtea.php" }, "Kader nur für das Team mit Lücke"
+    assert_equal count, Player.count
+  end
+
+  test "Einzelspiele: ein unauflösbarer Spieler ⇒ ganze Partie ungeschrieben, kein Player angelegt" do
+    players_9220(skip: ["Hakan Celik"])
+    dreiband
+    count = Player.count
+    run_tm(reports: {REPORT_9220 => "tmrep_220_9220.pdf"}) # Kader liefert Fehlerseite
+
+    assert_empty party_9220.party_games
+    assert_equal count, Player.count
+  end
+
+  test "Einzelspiele: Ergebnis passt nicht, Fehlerseite oder fehlende Disziplin ⇒ nichts geschrieben, 7 Tage gesperrt" do
+    players_9220
+    cache = ActiveSupport::Cache::MemoryStore.new
+    run_tm(reports: {REPORT_9220 => "tmrep_220_9220.pdf"}, cache: cache) # Disziplin „Dreiband groß“ fehlt
+    assert_empty party_9220.party_games
+    assert cache.exist?("tm_report_failed:#{party_9220.id}")
+
+    dreiband
+    client = run_tm(reports: {REPORT_9220 => "tmrep_220_9220.pdf"}, cache: cache)
+    refute client.posts.any? { |page, p| page == "tmrep.php" && p == REPORT_9220 }, "gesperrt"
+
+    party_9220.update!(data: {"result" => "4:4"})
+    run_tm(reports: {REPORT_9220 => "tmrep_220_9220.pdf"})
+    assert_empty party_9220.reload.party_games, "Ergebnis der Partie weicht vom Bericht ab"
+  end
+
+  test "Einzelspiele: Gate überspringt die Liga, fehlender Bericht wird trotzdem geholt" do
+    run_tm
+    assert_empty party_9220.party_games
+    players_9220
+    dreiband
+    run_tm(reports: {REPORT_9220 => "tmrep_220_9220.pdf"})
+    assert_equal 4, party_9220.party_games.count
+  end
+
+  test "Einzelspiele: Berichts-Budget getrennt vom Liga-Budget; leeres Budget ⇒ deferred, nichts geholt" do
+    players_9220
+    dreiband
+    client = run_tm(report_budget: {left: 0, deferred: 0}, reports: {REPORT_9220 => "tmrep_220_9220.pdf"})
+    assert_empty party_9220.party_games
+    refute client.posts.any? { |page, _| page == "tmrep.php" }
+
+    budget = {left: 1, deferred: 0}
+    run_tm(report_budget: budget, reports: {REPORT_9220 => "tmrep_220_9220.pdf"})
+    assert_equal 0, budget[:left]
+    assert budget[:deferred].positive?, "übrige 17 Berichte verschoben"
+  end
+
+  # Liga mit einer Partie, deren Bericht direkt verarbeitet wird (ohne Übersicht/Liga-POST).
+  def report_league(cc_id, home, guest, result, report_cc_id)
+    l = League.create!(id: BASE + 60 + cc_id % 10, name: "Liga #{cc_id}", shortname: "L#{cc_id}", cc_id: cc_id, organizer: @region, season: @season)
+    club = @clubs.values.first
+    a = l.league_teams.create!(name: home, club: club)
+    b = l.league_teams.create!(name: guest, club: club)
+    l.parties.create!(cc_id: report_cc_id, day_seqno: 1, round_name: "Hinrunde", league_team_a: a, league_team_b: b,
+      host_league_team: a, data: {"result" => result})
+    row = P::PartyRow.new(round_name: "Hinrunde", day_seqno: 1, date: nil, team_a_name: home, team_b_name: guest,
+      club_a_cc_id: nil, club_b_cc_id: nil, result: result, report_cc_id: report_cc_id,
+      report_p: "10||2026/2027|#{cc_id}|0|#{report_cc_id}", remarks: nil)
+    page = P::LeaguePage.new(name: l.name, competition: nil, branch: nil, standings: [], teams: [], parties: [row],
+      source: nil, staffeln: [])
+    [l, page, club]
+  end
+
+  def season_player(name, club, id)
+    first, last = name.split(" ", 2)
+    Player.create!(id: id, firstname: first, lastname: last).tap do |pl|
+      SeasonParticipation.create!(id: id + 1000, player: pl, season: @season, club: club)
+    end
+  end
+
+  test "Einzelspiele: Doppel ⇒ Team aus beiden Spielern, Folgelauf findet dasselbe Team" do
+    l, page, club = report_league(206, "Barkhofen / Wansner", "Stadler / Stadler", "3:5", 9210)
+    ids = ["Ivonne Barkhofen", "Andre Wansner", "Chantal Stadler", "Dennis Stadler"].each_with_index
+      .to_h { |n, i| [n, season_player(n, club, BASE + 400 + i).id] }
+    Discipline.find_by(name: "8-Ball Doppel") || Discipline.create!(id: BASE + 51, name: "8-Ball Doppel")
+    client = FakeClient.new({left: 5, deferred: 0}, reports: {"10||2026/2027|206|0|9210" => "tmrep_dbu_206_9210.pdf"})
+
+    stats = League::ClubCloudScraper.new(league: l).scrape_reports_from_tm_page(page, client: client,
+      cache: ActiveSupport::Cache::MemoryStore.new)
+    assert_equal 1, stats[:written]
+    game = l.parties.first.party_games.sole
+    team_a = Player.find(game.player_a_id)
+    assert_equal "Team", team_a.type
+    assert_equal [ids["Andre Wansner"], ids["Ivonne Barkhofen"]].sort, Player.find(game.player_a_id).data["players"].map { |x| x["player_id"] }.sort
+    assert_equal({"Ergebnis:" => "3:5", "Punkte:" => "0:1"}, game.data["result"])
+
+    teams = Team.count
+    game.destroy!
+    League::ClubCloudScraper.new(league: l).scrape_reports_from_tm_page(page, client: client,
+      cache: ActiveSupport::Cache::MemoryStore.new)
+    assert_equal teams, Team.count, "find_team statt neuem Team"
+    assert_equal team_a.id, l.parties.first.party_games.sole.player_a_id
+  end
+
+  test "Einzelspiele: nicht ausgetragene Spiele ⇒ PartyGame ohne Spieler mit 0:0" do
+    l, page, club = report_league(145, "BC Großrosseln 1", "C.d.B. Saargemünd 1", "2:6", 5371)
+    ["Serge Ippolito", "Nicolas Perrin", "Christian Oswald", "Luigi Gei", "Béné Infantino", "Thomas Calisse",
+      "Jürgen Scherer", "Joel Bonnefoy"].each_with_index { |n, i| season_player(n, club, BASE + 420 + i) }
+    Discipline.find_by(name: "Cadre 38/2") || Discipline.create!(id: BASE + 52, name: "Cadre 38/2")
+    Discipline.find_by(name: "Freie Partie klein") || Discipline.create!(id: BASE + 53, name: "Freie Partie klein")
+    client = FakeClient.new({left: 5, deferred: 0}, reports: {"10||2026/2027|145|0|5371" => "tmrep_bvs_145_5371.pdf"})
+
+    League::ClubCloudScraper.new(league: l).scrape_reports_from_tm_page(page, client: client,
+      cache: ActiveSupport::Cache::MemoryStore.new)
+    games = l.parties.first.party_games.order(:seqno)
+    assert_equal 8, games.size
+    assert_equal [[nil, nil, {"Ergebnis:" => "0:0", "Punkte:" => "0:0"}]] * 4,
+      games.first(4).map { |g| [g.player_a_id, g.player_b_id, g.data["result"]] }
+    assert games.last(4).all? { |g| g.player_a_id && g.player_b_id }
+  end
+
+  test "Einzelspiele: Teamname mit doppeltem Leerzeichen (HTML) passt zum PDF (BVS-Befund Dev-Probe)" do
+    l, page, club = report_league(206, "Barkhofen /  Wansner", "Stadler / Stadler", "3:5", 9210)
+    ["Ivonne Barkhofen", "Andre Wansner", "Chantal Stadler", "Dennis Stadler"].each_with_index { |n, i| season_player(n, club, BASE + 440 + i) }
+    Discipline.find_by(name: "8-Ball Doppel") || Discipline.create!(id: BASE + 51, name: "8-Ball Doppel")
+    client = FakeClient.new({left: 5, deferred: 0}, reports: {"10||2026/2027|206|0|9210" => "tmrep_dbu_206_9210.pdf"})
+
+    stats = League::ClubCloudScraper.new(league: l).scrape_reports_from_tm_page(page, client: client,
+      cache: ActiveSupport::Cache::MemoryStore.new)
+    assert_equal({reports: 1, written: 1}, stats.to_h.symbolize_keys)
   end
 end

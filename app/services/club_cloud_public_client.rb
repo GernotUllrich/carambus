@@ -71,6 +71,9 @@ class ClubCloudPublicClient
 
   def tm_post(page, p) = post_body(page, {p: p})
 
+  # Spielbericht als PDF (Plan 56-03d); die Seite tmrep.php ohne pdf=1 ist nur eine JS-Hülle.
+  def tm_report_pdf(p) = post_body("tmrep.php", {p: p, pdf: 1})
+
   # Formularfelder eines POST — geteilt mit dem Vereinslink in der Oberfläche (ClubsHelper).
   def self.form_fields(fed_id, **params) = FORM_DEFAULTS.merge(f: fed_id).merge(params)
 

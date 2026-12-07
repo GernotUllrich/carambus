@@ -557,6 +557,9 @@ class League < ApplicationRecord
   # POST-Budget geteilt mit dem Vereins-Scrape, wenn übergeben (opts[:post_budget]); sonst eigenes je Region.
   # Fehlerseite/HTTP-Fehler einer Liga ⇒ nur diese Liga übersprungen, nichts geschrieben, kein Fingerprint-Commit.
   TM_DEFAULT_POST_BUDGET = 60
+  # Plan 56-03d: Spielberichte (PDF) + Kader je Region und Lauf, getrennt vom Liga-Budget (Rückstand ~944 am 07.12.).
+  TM_DEFAULT_REPORT_BUDGET = 50
+  TM_SCRAPER_OPTS_EXCLUDED = %i[tm_client post_budget tm_reports report_budget report_failure_cache].freeze
 
   def self.scrape_leagues_from_cc_tm(region, season, opts = {})
     parser = League::ClubCloudTmParser
@@ -578,6 +581,9 @@ class League < ApplicationRecord
     end
 
     counts = Hash.new(0)
+    report_budget = opts[:report_budget] || {left: TM_DEFAULT_REPORT_BUDGET, deferred: 0}
+    reports = {client: client, budget: report_budget, cache: opts[:report_failure_cache] || Rails.cache, counts: Hash.new(0)}
+    opts = opts.merge(tm_reports: reports)
     # Gleichnamige Ligen derselben Sparte in verschiedenen Wettbewerbs-Gruppen (BLMR: „Verbandsliga" je für PBVRW und
     # PBVM) sind verschiedene Ligen. Ohne Unterscheidung fände der Namens-Lookup beide im selben Record ⇒ cc_id-Ping-Pong
     # und vermischte Teams/Partien. Die Gruppe wird dann zur Staffel — nur dann, damit eindeutige Ligen unverändert bleiben.
@@ -618,7 +624,9 @@ class League < ApplicationRecord
     end
     Rails.logger.info "===== scrape ===== CC-Change-Gate #{region.shortname} (tm): deep=#{counts[:deep]} " \
                       "skipped_unchanged=#{counts[:skipped]} deferred=#{counts[:deferred]} failed=#{counts[:failed]} " \
-                      "foreign=#{counts[:foreign]}"
+                      "foreign=#{counts[:foreign]} reports=#{reports[:counts][:reports]} " \
+                      "written=#{reports[:counts][:written]} unresolved=#{reports[:counts][:unresolved]} " \
+                      "report_failed=#{reports[:counts][:failed]} deferred_reports=#{reports[:counts][:deferred]}"
     ScrapeListGuard.warn_if_empty("Leagues #{region.shortname} #{season.name}", overview.leagues.size,
       League.where(season: season, organizer: region).count)
   end
@@ -682,9 +690,12 @@ class League < ApplicationRecord
     return nil unless page
 
     content = cc_tm_standings_content(page)
-    return :skipped unless ScrapeFingerprint.deep?(league, "standings", content)
+    unless ScrapeFingerprint.deep?(league, "standings", content)
+      cc_tm_reports(league, page, opts)
+      return :skipped
+    end
 
-    stats = League::ClubCloudScraper.new(league: league, **opts.except(:tm_client, :post_budget))
+    stats = League::ClubCloudScraper.new(league: league, **opts.except(*TM_SCRAPER_OPTS_EXCLUDED))
       .scrape_from_tm_page(page, league_url: url)
     # Nur committen, wenn nichts übersprungen wurde — sonst gälte die Liga beim nächsten Lauf als „unverändert".
     if stats[:skipped].zero?
@@ -693,7 +704,23 @@ class League < ApplicationRecord
       Rails.logger.warn "===== scrape ===== #{region.shortname} #{league.name}: #{stats[:skipped]} von #{stats[:parties]} " \
                         "Partien übersprungen (Team/Verein fehlt) — Gate nicht committet"
     end
+    cc_tm_reports(league, page, opts)
     :deep
+  end
+
+  # Plan 56-03d: fehlende Einzelspiele aus den Spielberichten — nach Gate bzw. Deep-Scrape, für jede Liga mit
+  # Detailseite. Der Client zählt in dieser Zeit gegen das Berichts-Budget (gleicher Client ⇒ gleicher Abstand/429).
+  def self.cc_tm_reports(league, page, opts)
+    reports = opts[:tm_reports] or return
+
+    client = reports[:client]
+    league_budget = client.budget
+    client.budget = reports[:budget]
+    stats = League::ClubCloudScraper.new(league: league, **opts.except(*TM_SCRAPER_OPTS_EXCLUDED))
+      .scrape_reports_from_tm_page(page, client: client, cache: reports[:cache])
+    stats.each { |key, n| reports[:counts][key] += n }
+  ensure
+    client.budget = league_budget if client
   end
 
   # Gate-Content des neuen Wegs: Tabelle + Spielplanzeilen (Termin, Teams, Ergebnis, Bemerkung), deterministisch.

@@ -127,4 +127,18 @@ class ClubCloudPublicClientTest < ActiveSupport::TestCase
     assert_equal 7, c.budget[:left], "3 POSTs inkl. Wiederholung"
     assert_includes sleeps, ClubCloudPublicClient::PAUSE_SECONDS
   end
+
+  test "Spielbericht-PDF (56-03d): ein POST tmrep.php mit p und pdf=1, Body unverändert, Budget gezählt" do
+    calls = []
+    http = lambda do |uri, params|
+      calls << [File.basename(uri.path), params]
+      ["200", "%PDF-1.4 …"]
+    end
+    c = ClubCloudPublicClient.new(base_url: "https://billard-union.net/", fed_id: 10, http: http, sleeper: ->(_) {}, clock: -> { 0.0 })
+    c.budget = {left: 2, deferred: 0}
+
+    assert_equal "%PDF-1.4 …", c.tm_report_pdf("10||2026/2027|220|0|9220")
+    assert_equal [["tmrep.php", {p: "10||2026/2027|220|0|9220", pdf: 1}]], calls
+    assert_equal 1, c.budget[:left]
+  end
 end
