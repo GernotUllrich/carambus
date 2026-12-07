@@ -267,6 +267,16 @@ class League::ClubCloudTmParserTest < ActiveSupport::TestCase
     assert_raises(P::UnexpectedPage) { P.parse_league(page) }
   end
 
+  test "Kopf mit mehr Spalten als die Zeilen (BVS-Karambol: MGD/BEMD) liest alle Zeilen" do
+    league = P.parse_league(html("tmpla_league_bvs_141.html"))
+
+    assert_equal 8, league.standings.size
+    first = league.standings.first
+    assert_equal [1, "BC Quierschied 1", 5, 8, "+18", "29:11"],
+      [first.rank, first.team_name, first.played, first.points, first.diff, first.partien]
+    assert league.standings.all? { |s| s.team_cc_id.to_i.positive? }
+  end
+
   test "Einzelligen haben keine Staffeln" do
     assert_empty P.parse_league(html("tmpla_league_220.html")).staffeln
     assert_empty P.parse_league(html("tmpla_league_nbv_357.html")).staffeln

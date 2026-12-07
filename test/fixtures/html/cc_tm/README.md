@@ -61,11 +61,13 @@ In der Nacht 06.12. scheiterten daran 10 Staffel-Ligen (BLVN 5, BVW 5).
 | Datei | POST | Inhalt |
 |---|---|---|
 | `tmpla_league_blvn_118.html` | `billard-niedersachsen.de/tmpla.php p=19\|0\|2026/2027\|118` | Verbandsliga (Pool), 3 Staffeln; Tabelle **ohne Wappen-Spalte** (9 statt 10 Spalten) |
+| `tmpla_league_bvs_141.html` | `billard-ergebnisse.de/tmpla.php p=23\|0\|2026/2027\|141` | BVS Verbandsliga Dreiband; Kopf mit **„MGD³“/„BEMD“**, die in den Datenzeilen fehlen (13 Kopf- vs. 11 Datenzellen) |
 | `tmpla_league_bvw_346.html` | `westfalenbillard.net/tmpla.php p=12\|0\|2026/2027\|346` | Kreisliga (Dreiband), 2 Staffeln; **„Keine Tabelle verfügbar“** (Saison beginnt im Januar 2027) |
 
 Befund:
 
-- Der Tabellenkopf passt 1:1 auf die Datenzellen. Mit Wappen steht ein leerer Kopf vor „Mannschaft“ (DBU, NBV,
+- Der Tabellenkopf passt bis „Partien“ 1:1 auf die Datenzellen; danach kann er mehr Spalten haben als die Zeilen
+  (BVS-Karambol: „MGD³“/„BEMD“). Mit Wappen steht ein leerer Kopf vor „Mannschaft“ (DBU, NBV,
   BVBW), ohne Wappen fehlt er (BLVN). Der Parser ordnet die Spalten deshalb über den Kopf zu.
 - Ohne Tabelle fehlen auch die Team-Links (`tmteapla`). Teams und Vereine kommen dann aus dem Spielplan (Name +
   Wappen), nur die Team-`cc_id` fehlt.

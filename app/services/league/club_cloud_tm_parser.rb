@@ -275,7 +275,8 @@ module League::ClubCloudTmParser
 
     table.css("> tr").filter_map do |tr|
       tds = tr.css("> td")
-      next if tds.size < header.size
+      # Nur die benötigten Spalten zählen: BVS-Karambol hat im Kopf „MGD³“/„BEMD“, die Datenzeilen nicht.
+      next if tds.size <= col.values.max
 
       button = tds[col["Mannschaft"]].at_css("button[form]")
       Standing.new(
