@@ -32,7 +32,7 @@
 namespace :source_kind do
   desc "Backfill source_kind fuer Tournament und League (ARMED=1 zum Schreiben, sonst DRY-RUN)"
   task backfill: :environment do
-    armed = ENV["ARMED"].present?
+    armed = ArmedFlag.armed?
 
     puts "== source_kind:backfill == #{armed ? "ARMED (schreibt)" : "DRY-RUN (schreibt nicht)"}"
     puts

@@ -35,7 +35,7 @@
 namespace :seedings do
   desc "Backfill Off-by-one in seedings.rank (ARMED=true zum Schreiben, sonst DRY-RUN)"
   task backfill_rank: :environment do
-    armed = ENV["ARMED"] == "true"
+    armed = ArmedFlag.armed?
     verbose = ENV["VERBOSE"] == "true"
 
     # Pro Turnier den kleinsten gesetzten Rang bestimmen (nur rank IS NOT NULL).

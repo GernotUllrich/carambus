@@ -20,7 +20,7 @@
 namespace :clubs do
   desc "Vermischten Verein trennen (CLUB NAME SHORTNAME REGION CC_ID [DBU_NR SYNONYMS TEAMS_NAME TEAMS_REGION] ARMED=true)"
   task split: :environment do
-    armed = ENV["ARMED"] == "true"
+    armed = ArmedFlag.armed?
     a = Club.find(ENV.fetch("CLUB"))
     region = Region.find_by!(shortname: ENV.fetch("REGION"))
     cc_id = ENV.fetch("CC_ID").to_i
@@ -79,7 +79,7 @@ namespace :clubs do
   #   bundle exec rake clubs:move_locations MOVES="<location>:<von club>:<zu club>,…" [ARMED=true]
   desc "Spielorte zwischen Vereinen umhängen (MOVES=location:von:zu,… ARMED=true)"
   task move_locations: :environment do
-    armed = ENV["ARMED"] == "true"
+    armed = ArmedFlag.armed?
     puts armed ? "ARMED — schreibe" : "Probelauf (ARMED=true zum Schreiben)"
     ClubLocation.suppressing_turbo_broadcasts do
       ENV.fetch("MOVES").split(",").map(&:strip).each do |spec|

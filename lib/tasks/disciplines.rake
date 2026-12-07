@@ -21,7 +21,7 @@ namespace :disciplines do
       # no-tournament-titles-in-synonyms. synonyms = echte Disziplin-Aliase (der Scraper nutzt sie auch).
     }
 
-    armed = ENV["ARMED"] == "1"
+    armed = ArmedFlag.armed?
     puts "== disciplines:extend_title_synonyms — #{armed ? "ARMED (mutating)" : "DRY-RUN (read-only preview)"} =="
 
     added = 0
@@ -52,7 +52,7 @@ namespace :disciplines do
       raise "Abbruch: PaperTrail ist deaktiviert — ohne neue Versionen erreicht der Backfill keinen Regional-Server"
     end
 
-    armed = ENV["ARMED"] == "1"
+    armed = ArmedFlag.armed?
     puts "== disciplines:backfill_from_title — #{armed ? "ARMED (mutating)" : "DRY-RUN (read-only preview)"} =="
 
     unknown_id = Discipline.find_by(name: "Unknown Discipline")&.id

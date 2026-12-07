@@ -346,7 +346,7 @@ namespace :region_taggings do
       raise "Abbruch: PaperTrail ist deaktiviert — ohne neue Versionen erreicht der Fix keinen Local-Server"
     end
 
-    armed = ENV["ARMED"] == "1"
+    armed = ArmedFlag.armed?
     puts "== region_taggings:fix_international_organizer_context — #{armed ? "ARMED (mutating)" : "DRY-RUN (read-only preview)"} =="
 
     # Selektionskriterium (locked, CONTEXT.md): Regions, die Organizer eines region_id IS NULL
@@ -447,7 +447,7 @@ namespace :region_taggings do
     end
     dbu = Region.find_by!(shortname: "DBU")
 
-    armed = ENV["ARMED"] == "1"
+    armed = ArmedFlag.armed?
     puts "== region_taggings:redeliver_dbu_context — #{armed ? "ARMED (mutating)" : "DRY-RUN (read-only preview)"} =="
 
     # Kinder ueber ALLE DBU-Veranstaltungen, nicht nur die noch falschen: bricht ein Lauf

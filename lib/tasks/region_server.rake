@@ -19,7 +19,7 @@ namespace :region_server do
     shortname = ENV["REGION"].to_s.strip
     season_name = ENV["SEASON"].to_s.strip
     base_url = ENV["BASE_URL"].presence
-    armed = ENV["ARMED"].present?
+    armed = ArmedFlag.armed?
 
     if shortname.blank? || season_name.blank?
       puts "Usage: bin/rails region_server:import_entry_lists REGION=NBV SEASON=2026/2027 [ARMED=1] [BASE_URL=...]"
@@ -97,7 +97,7 @@ namespace :region_server do
     shortname = ENV["REGION"].to_s.strip
     season_name = ENV["SEASON"].to_s.strip
     base_url = ENV["BASE_URL"].presence
-    armed = ENV["ARMED"].present?
+    armed = ArmedFlag.armed?
 
     if shortname.blank? || season_name.blank?
       puts "Usage: bin/rails region_server:import_game_results REGION=TBV SEASON=2026/2027 [ARMED=1] [BASE_URL=...]"

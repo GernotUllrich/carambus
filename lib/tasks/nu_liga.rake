@@ -68,7 +68,7 @@ namespace :nu_liga do
     federation = ENV["FEDERATION"].presence || "BBV"
     region_id = (ENV["REGION_ID"] || 3).to_i
     branches = ENV["BRANCHES"].present? ? ENV["BRANCHES"].split(",").map(&:strip) : NuLiga::Scraper::BRANCHES
-    armed = ENV["ARMED"] == "1"
+    armed = ArmedFlag.armed?
     season_ids = nu_liga_season_ids
 
     puts "=" * 72

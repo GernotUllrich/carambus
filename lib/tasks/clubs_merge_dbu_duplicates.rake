@@ -11,7 +11,7 @@
 namespace :clubs do
   desc "Vereins-Dubletten gleicher DBU-Nr. zusammenführen (Plan 56-14; ARMED=true schreibt)"
   task merge_dbu_duplicates: :environment do
-    armed = ENV["ARMED"] == "true"
+    armed = ArmedFlag.armed?
     puts armed ? "ARMED — schreibe" : "Probelauf (ARMED=true zum Schreiben)"
     version_start = PaperTrail::Version.maximum(:id).to_i
 

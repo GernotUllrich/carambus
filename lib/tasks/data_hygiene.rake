@@ -54,7 +54,7 @@
 namespace :data_hygiene do
   desc "SCHREIBT bei ARMED=1: mehrfach angelegte ClubLocations entfernen (aeltesten behalten)"
   task club_location_duplicates: :environment do
-    armed = ENV["ARMED"] == "1"
+    armed = ArmedFlag.armed?
     puts "== data_hygiene:club_location_duplicates == #{armed ? "ARMED (SCHREIBT)" : "DRY-RUN (schreibt nicht)"}"
 
     count_before = ClubLocation.count
@@ -154,7 +154,7 @@ namespace :data_hygiene do
   # Authority hat genau diesen Befund erzeugt (38-03).
   desc "SCHREIBT bei ARMED=1: alle SeasonParticipation im Status 'temporary' entfernen (Regel b)"
   task temporary_season_participations: :environment do
-    armed = ENV["ARMED"] == "1"
+    armed = ArmedFlag.armed?
     authority = !ApplicationRecord.local_server?
     rolle = authority ? "AUTHORITY (Loeschung repliziert nach unten)" : "local Server (versionslos)"
     puts "== data_hygiene:temporary_season_participations == #{armed ? "ARMED (SCHREIBT)" : "DRY-RUN (schreibt nicht)"}"
@@ -295,7 +295,7 @@ namespace :data_hygiene do
   # eines Records mit `id > MIN_ID` zurück.
   desc "SCHREIBT bei ARMED=1: mehrfache TableLocals je Tisch entfernen (aeltesten behalten)"
   task table_local_duplicates: :environment do
-    armed = ENV["ARMED"] == "1"
+    armed = ArmedFlag.armed?
     puts "== data_hygiene:table_local_duplicates == #{armed ? "ARMED (SCHREIBT)" : "DRY-RUN (schreibt nicht)"}"
 
     count_before = TableLocal.count
@@ -413,7 +413,7 @@ namespace :data_hygiene do
   # Diese Task raeumt auf, was davor entstanden ist.
   desc "SCHREIBT bei ARMED=1: substanzlose Trainingsspiele (ohne Teilnehmer/Ergebnis) entfernen"
   task empty_training_games: :environment do
-    armed = ENV["ARMED"] == "1"
+    armed = ArmedFlag.armed?
     puts "== data_hygiene:empty_training_games == #{armed ? "ARMED (SCHREIBT)" : "DRY-RUN (schreibt nicht)"}"
 
     count_before = Game.count

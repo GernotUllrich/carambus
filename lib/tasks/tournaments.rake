@@ -23,7 +23,7 @@ namespace :tournaments do
     shortname = ENV["REGION"].to_s.strip
     from_name = ENV["FROM"].to_s.strip
     to_name = ENV["TO"].to_s.strip
-    armed = ENV["ARMED"].present?
+    armed = ArmedFlag.armed?
 
     if shortname.blank? || from_name.blank? || to_name.blank?
       puts "Usage: bin/rails tournaments:copy_season REGION=NBV FROM=2024/2025 TO=2026/2027 [ARMED=1]"
@@ -82,7 +82,7 @@ namespace :tournaments do
   task write_final_rankings: :environment do
     shortname = ENV["REGION"].to_s.strip
     season_name = ENV["SEASON"].to_s.strip
-    armed = ENV["ARMED"].present?
+    armed = ArmedFlag.armed?
 
     if shortname.blank? || season_name.blank?
       puts "Usage: bin/rails tournaments:write_final_rankings REGION=NBV SEASON=2025/2026 [ARMED=1]"
@@ -142,7 +142,7 @@ namespace :tournaments do
   desc "Turnier-Abschluss an den Region Server nachmelden — dry-run default, ARMED=1 meldet"
   task report_results: :environment do
     tournament_id = ENV["TOURNAMENT"].to_s.strip
-    armed = ENV["ARMED"].present?
+    armed = ArmedFlag.armed?
 
     if tournament_id.blank?
       puts "Usage: bin/rails tournaments:report_results TOURNAMENT=12345 [ARMED=1]"

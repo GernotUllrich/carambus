@@ -11,7 +11,7 @@ namespace :videos do
     #
     #   bin/rails videos:audit_tournament_assignments           # nur zeigen
     #   bin/rails videos:audit_tournament_assignments ARMED=1   # loesen
-    armed = ENV["ARMED"].present?
+    armed = ArmedFlag.armed?
     matcher = Video::TournamentMatcher.new
 
     # Nur Turnier-Zuordnungen: `videoable` traegt auch Game-Bindungen

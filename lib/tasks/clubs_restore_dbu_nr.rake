@@ -16,7 +16,7 @@
 namespace :clubs do
   desc "Von einem Scrape gelöschte dbu_nr aus den Club-Versionen zurückschreiben (FROM_VERSION, ARMED=true)"
   task restore_dbu_nr: :environment do
-    armed = ENV["ARMED"] == "true"
+    armed = ArmedFlag.armed?
     from = Integer(ENV.fetch("FROM_VERSION"))
     to = ENV["TO_VERSION"].presence && Integer(ENV["TO_VERSION"])
     puts armed ? "ARMED — schreibe" : "Probelauf (ARMED=true zum Schreiben)"

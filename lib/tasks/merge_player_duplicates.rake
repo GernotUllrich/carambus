@@ -715,7 +715,7 @@ namespace :players do
   #   bundle exec rake players:merge_split_duplicates ARMED=1    # schreibt (Authority → Versionen → Sync)
   desc "Spieler-Dubletten (gleicher fl_name, andere Namensaufteilung) zusammenfuehren (ARMED=1 schreibt)"
   task merge_split_duplicates: :environment do
-    armed = %w[1 true].include?(ENV["ARMED"])
+    armed = ArmedFlag.armed?
     ts = Time.now.strftime("%Y%m%d_%H%M%S")
     log = Logger.new(Rails.root.join("log", "player_merge_split_#{ts}.log"))
     version_start = PaperTrail::Version.maximum(:id).to_i
@@ -749,7 +749,7 @@ namespace :players do
   #   bundle exec rake players:apply_merge_map MAP=/pfad/player_merge_map_….json [ARMED=1]
   desc "Lokale Verweise auf zusammengefuehrte Spieler umhaengen (MAP=datei, ARMED=1 schreibt)"
   task apply_merge_map: :environment do
-    armed = %w[1 true].include?(ENV["ARMED"])
+    armed = ArmedFlag.armed?
     map = JSON.parse(File.read(ENV.fetch("MAP"))).to_h { |k, v| [k.to_i, v.to_i] }
     result = Player::MergeMapApplier.new(map, armed: armed).call
     result.each { |label, n| puts "#{label}: #{n}" }
@@ -762,7 +762,7 @@ namespace :players do
   # Das Mapping geht danach per players:apply_merge_map an die Regional-Server.
   desc "Team-Dubletten (gleiche Spielermenge) zusammenfuehren (ARMED=1 schreibt)"
   task merge_team_duplicates: :environment do
-    armed = %w[1 true].include?(ENV["ARMED"])
+    armed = ArmedFlag.armed?
     ts = Time.now.strftime("%Y%m%d_%H%M%S")
     log = Logger.new(Rails.root.join("log", "team_merge_#{ts}.log"))
     version_start = PaperTrail::Version.maximum(:id).to_i
@@ -797,7 +797,7 @@ namespace :players do
   #   bundle exec rake players:destroy_phantoms IDS=90722,90723 [ARMED=1]
   desc "Phantom-Spieler ohne Verweise loeschen (IDS=a,b,… ARMED=1 schreibt)"
   task destroy_phantoms: :environment do
-    armed = %w[1 true].include?(ENV["ARMED"])
+    armed = ArmedFlag.armed?
     ids = ENV.fetch("IDS").split(",").map { |s| Integer(s.strip) }
     purger = Player::PhantomPurger.new(ids, armed: armed).call
     puts "#{armed ? "ARMED: geloescht" : "DRY-RUN: loeschbar"}: #{purger.deleted.size} #{purger.deleted.join(",")}"

@@ -15,7 +15,7 @@
 namespace :clubs do
   desc "Heimat-Region von Doppelmitgliedern setzen (HOMES=club:REGION:cc_id,… ARMED=true)"
   task set_home: :environment do
-    armed = ENV["ARMED"] == "true"
+    armed = ArmedFlag.armed?
     puts armed ? "ARMED — schreibe" : "Probelauf (ARMED=true zum Schreiben)"
 
     ENV.fetch("HOMES").split(",").map(&:strip).each do |spec|

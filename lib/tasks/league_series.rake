@@ -17,7 +17,7 @@
 namespace :leagues do
   desc "Ligen-Reihen auf den jüngsten Namen vereinheitlichen (ARMED=true schreibt, sonst DRY-RUN)"
   task unify_series_names: :environment do
-    armed = ENV["ARMED"] == "true"
+    armed = ArmedFlag.armed?
     region = ENV["REGION"].presence && Region.find_by!(shortname: ENV["REGION"])
     result = League::SeriesUnifier.new(region: region, armed: armed).call
 
@@ -98,7 +98,7 @@ end
 namespace :leagues do
   desc "Dubletten-Ligen löschen, die vollständigere Anlage bleibt (ARMED=true schreibt, sonst DRY-RUN)"
   task purge_duplicates: :environment do
-    armed = ENV["ARMED"] == "true"
+    armed = ArmedFlag.armed?
     region = ENV["REGION"].presence && Region.find_by!(shortname: ENV["REGION"])
     placeholders = ENV["PLACEHOLDERS"] == "true"
     result = League::DuplicatePurger.new(region: region, armed: false, placeholders: placeholders).call
@@ -140,7 +140,7 @@ end
 namespace :leagues do
   desc "CC-Rollover-Reste löschen: Teams/Ligen, die die CC live nicht führt (ARMED=true schreibt)"
   task purge_cc_ghosts: :environment do
-    armed = ENV["ARMED"] == "true"
+    armed = ArmedFlag.armed?
     region = Region.find_by!(shortname: ENV.fetch("REGION"))
     season = Season.find_by!(name: ENV.fetch("SEASON"))
     result = League::CcGhostPurger.new(region: region, season: season).call
@@ -213,7 +213,7 @@ end
 namespace :leagues do
   desc "LeagueTeams ohne Liga und ohne Verweise löschen (ARMED=true schreibt, sonst DRY-RUN)"
   task purge_orphan_teams: :environment do
-    armed = ENV["ARMED"] == "true"
+    armed = ArmedFlag.armed?
     result = League::OrphanTeamPurger.new.call
 
     puts "Mode: #{armed ? "LIVE (ARMED)" : "DRY-RUN"} · alle Regionen"

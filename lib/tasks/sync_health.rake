@@ -166,7 +166,7 @@ namespace :sync_health do
   # `shortname` und die 2 017 verwaisten Seedings sind ein eigener Strang. Dieser Task LIEFERT AUS.
   desc "SCHREIBT: Nachlauf — je eingefrorenem globalen Record eine neue Version (ARMED=1 zum Schreiben)"
   task redeliver: :environment do
-    armed = ENV["ARMED"].present?
+    armed = ArmedFlag.armed?
     limit = ENV["LIMIT"].presence&.to_i
     # BEWUSST NICHT `IDS`: dort ist es im Census ein Schalter (IDS=1 = IDs mit ausgeben). Derselbe
     # Name mit zwei Bedeutungen im selben File waere eine Falle — `redeliver IDS=1` schriebe dann

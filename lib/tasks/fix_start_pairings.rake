@@ -44,7 +44,7 @@
 namespace :tournament_plans do
   desc "Startpaarungen 2-3/1-4 an die Sportordnung angleichen (ARMED=true zum Schreiben, sonst DRY-RUN)"
   task fix_start_pairings: :environment do
-    armed = ENV["ARMED"] == "true"
+    armed = ArmedFlag.armed?
     only = ENV["PLANS"].to_s.split(",").map(&:strip).reject(&:empty?)
     # T17 bleibt bewusst unveraendert: Der Plan kommt in der Sportordnung nicht mehr vor
     # (Betreiber, 2026-08-24). An seiner Stelle steht T16neu -- der ist bereits korrekt.

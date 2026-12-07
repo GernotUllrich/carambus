@@ -26,7 +26,7 @@ namespace :umb do
     # Gruppiert wird streng nach identischem Titel UND identischem Datum — keine
     # Datumstoleranz, sonst wuerden echte Serienturniere (mehrere World Cups pro
     # Jahr) verschmolzen.
-    armed = ENV["ARMED"].present? && ENV["ARMED"] != "0"
+    armed = ArmedFlag.armed?
 
     umb_source = InternationalSource.find_by(source_type: "umb")
     abort "UMB-Quelle nicht gefunden." if umb_source.nil?
@@ -201,7 +201,7 @@ namespace :umb do
     # "planned"/"finished" sind KEINE AASM-States der Tournament-Statemaschine,
     # sondern eine eigene Konvention der internationalen Scraper — deshalb hier
     # update_columns statt AASM-Events.
-    armed = ENV["ARMED"].present? && ENV["ARMED"] != "0"
+    armed = ArmedFlag.armed?
     umb_source = InternationalSource.find_by(source_type: "umb")
     abort "UMB-Quelle nicht gefunden." if umb_source.nil?
 

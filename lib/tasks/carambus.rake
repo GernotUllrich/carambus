@@ -350,7 +350,7 @@ namespace :carambus do
       records
     end
 
-    armed = ENV["ARMED"] == "1"
+    armed = ArmedFlag.armed?
     puts "== carambus:reemit_versions — #{armed ? "ARMED (schreibt Versionen)" : "DRY-RUN (read-only)"} =="
     puts "angefordert: #{klass.name}, #{ids.size} id(s)"
     puts "NICHT gefunden (uebersprungen): #{fehlend.join(", ")}" if fehlend.any?

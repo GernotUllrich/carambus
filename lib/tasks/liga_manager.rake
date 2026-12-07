@@ -96,7 +96,7 @@ namespace :liga_manager do
     association_id = (ENV["ASSOCIATION_ID"] || 1).to_i
     region_id = (ENV["REGION_ID"] || 16).to_i
     season_id = LigaManager::Importer.resolve_season_id
-    armed = ENV["ARMED"] == "1"
+    armed = ArmedFlag.armed?
 
     report = LigaManager::Importer.new(
       association_id: association_id, region_id: region_id, season_id: season_id, armed: armed
@@ -208,7 +208,7 @@ namespace :liga_manager do
     association_id = (ENV["ASSOCIATION_ID"] || 1).to_i
     region_id = (ENV["REGION_ID"] || 16).to_i
     season_id = (ENV["SEASON_ID"] || 17).to_i
-    armed = ENV["ARMED"] == "1"
+    armed = ArmedFlag.armed?
 
     # Kuratierte, TBV-spezifische Fix-Liste (asso_no => Namensfragment). Bewusst klein/explizit.
     fixes = {1567 => "Sömmerda"}
