@@ -10,7 +10,7 @@
 #
 # It's strongly recommended that you check this file into your version control system.
 
-ActiveRecord::Schema[7.2].define(version: 2026_12_05_120000) do
+ActiveRecord::Schema[7.2].define(version: 2026_12_07_150000) do
   # These are extensions that must be enabled in order to support this database
   enable_extension "plpgsql"
 
@@ -724,6 +724,7 @@ ActiveRecord::Schema[7.2].define(version: 2026_12_05_120000) do
     t.integer "region_id"
     t.boolean "global_context", default: false
     t.index ["global_context"], name: "index_party_games_on_global_context"
+    t.index ["party_id"], name: "index_party_games_on_party_id"
     t.index ["player_a_id"], name: "index_party_games_on_player_a_id"
     t.index ["player_b_id"], name: "index_party_games_on_player_b_id"
     t.index ["region_id"], name: "index_party_games_on_region_id"

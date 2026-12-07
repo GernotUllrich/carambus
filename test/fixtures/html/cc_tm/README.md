@@ -71,3 +71,37 @@ Befund:
   BVBW), ohne Wappen fehlt er (BLVN). Der Parser ordnet die Spalten deshalb über den Kopf zu.
 - Ohne Tabelle fehlen auch die Team-Links (`tmteapla`). Teams und Vereine kommen dann aus dem Spielplan (Name +
   Wappen), nur die Team-`cc_id` fehlt.
+
+## Spielberichte aller Sparten (Stand 2026-12-07, Plan 56-03c)
+
+Öffentlich per POST abgerufen (`ClubCloudPublicClient`, 2 s Abstand), 20 POSTs, kein 429: je Region die
+Übersicht, je Liga/Staffel die Liga-Seite (daraus der `tmrep`-p-Wert, nie gebaut), je Partie `tmrep.php p=…&pdf=1`.
+Keine Kontaktdaten (Textprüfung auf Tel./Mobil/Fax/@ leer); die PDFs nennen Spieler, Spielstätte und den Erfasser.
+
+Ausgewählt sind Partien **vor dem Umbau (28.11.)**, für die der alte GET-Weg PartyGames in Prod gespeichert hat. Golden:
+`tmrep_golden.yaml` (Endung `.yaml`, damit `fixtures :all` sie nicht als Tabelle lädt), Prod-Abfrage vom 07.12.
+
+| Datei | Region · Liga | Sparte / Disziplinen |
+|---|---|---|
+| `tmrep_bvb_531_31771.pdf` | BVB · Oberliga - Snooker | Snooker (15reds), Frame-Zeilen |
+| `tmrep_bvs_141_5236.pdf` | BVS · Verbandsliga Dreiband | Dreiband (gr) |
+| `tmrep_bvs_145_5371.pdf` | BVS · Oberliga Zweikampf | Cadre 38/2 **nicht ausgetragen** (keine Spieler), Freie Partie (kl) |
+| `tmrep_bvs_147_5471.pdf` | BVS · Saarlandpokal Dreiband TB, Staffel 1 | Dreiband (kl) |
+| `tmrep_bvw_354_15101.pdf` | BVW · Oberliga Mehrkampf | Freie Partie/Einband (kl), Cadre 35/2, 52/2, Vorgabe „(x8)“ |
+| `tmrep_bvw_330_16199.pdf` | BVW · Nordwest Kreisliga, Staffel 166 | 14/1e, 8-/9-/10-Ball, zwei Runden |
+| `tmrep_bvw_380_16631.pdf` | BVW · Biathlon (Kegel) | Biathlon, „Biatholon Doppel“ (CC-Schreibweise), umbrechender Teamname |
+| `tmrep_dbu_206_9210.pdf` | DBU · 8-Ball Mixed Pokal | 8-Ball Doppel (Paare als Teams) |
+
+Befunde:
+
+- **Layout über Koordinaten, nicht über `page.text`:** Die Textzeilen verrutschen je nach Namenslänge (Disziplin
+  eine Zeile über den Spielern, Doppel-Namen ±7 pt um die Spielzeile, Teamname bricht in die Kopfzeile um). Spalten
+  stehen fest: Spiel-Nr. x≈38, Disziplin 58, (H n) 132, Stand ~284–292, Gast ab „Gast“ (327), (G n) 468, Punkte 522.
+- **„Ergebnis:“/„Punkte:“ je Sparte:** mit Aufnahmen-Zeile (Karambol, 14.1) Ergebnis = Sieg aus der Punkte-Spalte
+  (2:0 ⇒ 1:0), Punkte = Bälle; ohne (8/9/10-Ball, Snooker) Ergebnis = Racks/Frames, Punkte = Punkte-Spalte.
+  Biathlon ohne „Aufn.:“. Nicht ausgetragen: beides „0:0“, keine Spieler.
+- Frame-Ergebnisse (Snooker) und „DURCHSCHNITTE“ hat der alte Weg nicht in `data` geführt — der Parser liest sie nicht.
+- Doppel: Prod hielt für BVW 16631 Spiel 5 nur je den ersten Spieler, für DBU 9210 ein Team — Zuordnung in 56-03d.
+- Die nummerierten Namen („1. 15-Reds“), „14.1“ und 9-/10-Ball-Doppel in Prod stammen nur von BBV (NuLiga), nicht aus der CC.
+- **Offen (keine Fixture):** Shootout/Mehrrunden-Entscheidung, Pool-Doppel außer 8-Ball, Berichte über mehrere Seiten
+  (Parser hängt Folgeseiten mit y-Versatz an, ungetestet). Unbekanntes ⇒ `UnexpectedPage`.

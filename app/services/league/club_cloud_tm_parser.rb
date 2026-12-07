@@ -30,16 +30,43 @@ module League::ClubCloudTmParser
   LeaguePage = Data.define(:name, :competition, :branch, :standings, :teams, :parties, :source, :staffeln)
   Member = Data.define(:name, :dbu_nr, :status, :rank)
   TeamPage = Data.define(:name, :club_cc_id, :members)
-  Game = Data.define(:round_name, :seqno, :discipline, :pos_a, :player_a, :score_a, :score_b, :player_b, :pos_b,
-    :points_a, :points_b, :innings_a, :avg_a, :hs_a, :innings_b, :avg_b, :hs_b)
+  # players_a/players_b: Namen von oben nach unten (Doppel: zwei). Leeres Spiel (nicht ausgetragen): keine Namen,
+  # score/points nil. innings_* nil ⇒ Bericht ohne Aufnahmen-Zeile (8/9/10-Ball, Snooker).
+  Game = Data.define(:round_name, :seqno, :discipline, :pos_a, :players_a, :score_a, :score_b, :players_b, :pos_b,
+    :points_a, :points_b, :innings_a, :avg_a, :hs_a, :innings_b, :avg_b, :hs_b) do
+    def player_a = players_a.join(" / ").presence
+    def player_b = players_b.join(" / ").presence
+  end
   Report = Data.define(:party_no, :team_a_name, :team_b_name, :result, :date, :host_team_name,
     :location_name, :location_street, :location_town, :match_points, :games)
+  # Ein positioniertes Textstück des PDF (Punkte, y wächst nach oben; Folgeseiten um PAGE_OFFSET tiefer).
+  Run = Data.define(:x, :y, :text)
 
   # PDF-Disziplinkürzel → Name, wie ihn der alte Parser im PartyGame-Namen führt („Spiel 1::Dreiband groß").
   # Unbekanntes Kürzel ⇒ UnexpectedPage (nie raten: falsche Disziplin verfälscht GamePlan und Rangliste).
+  # Belegt durch die Fixtures (README); „Biatholon Doppel“ ist die Schreibweise der CC.
   DISCIPLINES = {
-    "Dreiband (gr)" => "Dreiband groß"
+    "Dreiband (gr)" => "Dreiband groß",
+    "Dreiband (kl)" => "Dreiband klein",
+    "Freie Partie (kl)" => "Freie Partie klein",
+    "Einband (kl)" => "Einband klein",
+    "Cadre 35/2" => "Cadre 35/2",
+    "Cadre 38/2" => "Cadre 38/2",
+    "Cadre 52/2" => "Cadre 52/2",
+    "Biathlon" => "Biathlon",
+    "Biatholon Doppel" => "Biathlon Doppel",
+    "14/1e" => "14.1 endlos",
+    "8-Ball" => "8-Ball",
+    "9-Ball" => "9-Ball",
+    "10-Ball" => "10-Ball",
+    "8-Ball Doppel" => "8-Ball Doppel",
+    "Snooker (15reds)" => "Snooker (15reds)"
   }.freeze
+  # Der alte Weg übernahm die HTML-Detailzeile; bei Biathlon trug sie keine Aufnahmen (Golden BVW 16631).
+  WITHOUT_INNINGS = ["Biathlon", "Biathlon Doppel"].freeze
+  PAGE_OFFSET = 1000
+  ROW = 9 # Spielzeile ± ROW pt: Disziplin, Positionen, Namen (Doppel ±7), Stand, Punkte
+  SAME_LINE = 2.5
 
   module_function
 
@@ -122,81 +149,152 @@ module League::ClubCloudTmParser
       members: members)
   end
 
-  # Spielbericht (POST tmrep.php … pdf=1). Das PDF ist Textlayout, kein Tabellenmodell: Spalten sind durch
-  # mehrere Leerzeichen getrennt. Jede nicht erkannte Zeile im Spielblock ist ein Fehler, keine Auslassung.
+  # Spielbericht (POST tmrep.php … pdf=1). Das PDF ist Textlayout: page.text setzt Zeilen je nach Namenslänge
+  # verschieden zusammen (Doppel-Namen eine Zeile höher, umbrechende Teamnamen). Darum über die positionierten
+  # Textstücke (Spalten aus der Kopfzeile „Heim / Gast / Punkte“). Jedes nicht zugeordnete Stück im Spielblock
+  # ist ein Fehler, keine Auslassung.
   def parse_report_pdf(bytes)
     raise UnexpectedPage, "Spielbericht: kein PDF (HTML-Hülle statt pdf=1?)" unless bytes.to_s.start_with?("%PDF")
 
-    parse_report_lines(PDF::Reader.new(StringIO.new(bytes)).pages.flat_map { |page| page.text.lines.map(&:rstrip) })
+    runs = PDF::Reader.new(StringIO.new(bytes)).pages.each_with_index.flat_map do |page, ix|
+      page.runs(merge: true).map { |r| Run.new(x: r.x, y: r.y - ix * PAGE_OFFSET, text: r.text.strip) }
+    end
+    parse_report_runs(runs.reject { |r| r.text.empty? })
   end
 
-  def parse_report_lines(lines)
-    head = nil
-    host = nil
-    match_points = nil
-    games = []
-    round_name = nil
-    lines.each do |line|
-      text = line.strip
-      next if text.empty?
+  def parse_report_runs(runs)
+    runs = runs.sort_by { |r| [-r.y, r.x] }
+    partie = runs.find { |r| r.text.match?(/\APartie \d+\z/) } or raise UnexpectedPage, "Spielbericht: Kopfzeile „Partie …“ fehlt"
+    date = runs.find { |r| r.text.match?(/\A\d{2}\.\d{2}\.\d{4} · \d{1,2}:\d{2}\z/) && (r.y - partie.y).abs <= ROW }
+    result = runs.find { |r| r.text.match?(/\A\d+ : \d+\z/) && (r.y - partie.y).abs <= ROW }
+    raise UnexpectedPage, "Spielbericht: Kopf ohne Datum oder Ergebnis" unless date && result
 
-      case text
-      when /\APartie (\d+)\s{2,}(.+?)\s{2,}(\d+)\s*:\s*(\d+)\s{2,}(.+?)\s{2,}(\d{2}\.\d{2}\.\d{4}) · (\d{1,2}:\d{2})\z/
-        head = {party_no: $1.to_i, team_a: $2, team_b: $5, result: "#{$3}:#{$4}", date: parse_datetime("#{$6} #{$7}")}
-      when /\AGastgeber: (.+)\z/
-        host = $1.split(" · ").map(&:strip)
-      when /\A(RUNDE \d+)\b/
-        round_name = $1
-      when /\A(\d+)\s{2,}(.+?)\s{2,}\(H(\d+)\)\s{2,}(.+?)\s{2,}(\d+):(\d+)\s{2,}(.+?)\s{2,}\(G(\d+)\)\s{2,}(\d+):(\d+)\z/
-        games << Game.new(round_name: round_name, seqno: $1.to_i, discipline: $2, pos_a: $3.to_i, player_a: $4,
-          score_a: $5.to_i, score_b: $6.to_i, player_b: $7, pos_b: $8.to_i, points_a: $9.to_i, points_b: $10.to_i,
-          innings_a: nil, avg_a: nil, hs_a: nil, innings_b: nil, avg_b: nil, hs_b: nil)
-      when /\AAufnahmen: (\d+) · Ø: ([\d,]+) · Serie: (\d+)\s{2,}Aufnahmen: (\d+) · Ø: ([\d,]+) · Serie: (\d+)\z/
-        raise UnexpectedPage, "Spielbericht: Aufnahmen-Zeile ohne Spiel" if games.empty? || games.last.innings_a
+    host_run = runs.find { |r| r.text.start_with?("Gastgeber: ") }
+    host = host_run&.text&.delete_prefix("Gastgeber: ")&.split(" · ")&.map(&:strip)
+    # Teamnamen links/rechts vom Ergebnis; lange Namen brechen um (eine Zeile darüber/darunter).
+    head = runs.select { |r| (r.y - partie.y).abs <= 12 } - [partie, date, result, host_run]
+    match_run = runs.find { |r| r.text.match?(/\AMatchpunkte: \d+:\d+\z/) } or raise UnexpectedPage, "Spielbericht: „Matchpunkte“ fehlt"
+    top = (host_run || result).y - SAME_LINE
+    games = parse_report_games(runs.select { |r| r.y < top && r.y > match_run.y + SAME_LINE })
 
-        games[-1] = games.last.with(innings_a: $1.to_i, avg_a: $2.tr(",", "."), hs_a: $3.to_i,
-          innings_b: $4.to_i, avg_b: $5.tr(",", "."), hs_b: $6.to_i)
-      when /\AMatchpunkte: (\d+:\d+)/
-        match_points = $1
-      else
-        # Innerhalb des Spielblocks (nach RUNDE, vor Matchpunkte) darf nichts Unbekanntes stehen.
-        raise UnexpectedPage, "Spielbericht: unbekannte Zeile im Spielblock: #{text.inspect}" if round_name && match_points.nil? && !text.match?(/\AHeim\b|\bHeim\s{2,}Gast\b/)
-      end
-    end
-    raise UnexpectedPage, "Spielbericht: Kopfzeile „Partie …“ fehlt" unless head
-    raise UnexpectedPage, "Spielbericht: keine Einzelspiele" if games.empty?
-    raise UnexpectedPage, "Spielbericht: Spiel ohne Aufnahmen-Zeile" if games.any? { |g| g.innings_a.nil? }
-
-    Report.new(party_no: head[:party_no], team_a_name: head[:team_a], team_b_name: head[:team_b], result: head[:result],
-      date: head[:date], host_team_name: host&.first, location_name: host&.[](1), location_street: host&.[](2),
-      location_town: host&.[](3), match_points: match_points, games: games)
+    Report.new(party_no: partie.text[/\d+/].to_i, team_a_name: head_name(head.select { |r| r.x < result.x }),
+      team_b_name: head_name(head.select { |r| r.x > result.x }), result: result.text.delete(" "),
+      date: parse_datetime(date.text), host_team_name: host&.first, location_name: host&.[](1),
+      location_street: host&.[](2), location_town: host&.[](3), match_points: match_run.text[/\d+:\d+/], games: games)
   end
 
   # PartyGame#name wie im alten Parser: „Spiel <seqno>::<Disziplin>".
   def legacy_game_name(game)
-    discipline = DISCIPLINES[game.discipline] or raise UnexpectedPage, "Spielbericht: unbekannte Disziplin #{game.discipline.inspect}"
-
-    "Spiel #{game.seqno}::#{discipline}"
+    "Spiel #{game.seqno}::#{legacy_discipline(game)}"
   end
 
-  # PartyGame#data[:result] wie im alten Parser (Golden: Partie 9220). „Ergebnis:" ist Sieg/Remis/Niederlage
-  # (1:0, 1:1, 0:1), nicht die Spielpunkte des PDF (2:0, 1:1, 0:2); „Aufn.:" eine Zahl, wenn beide gleich.
+  def legacy_discipline(game)
+    DISCIPLINES[game.discipline] or raise UnexpectedPage, "Spielbericht: unbekannte Disziplin #{game.discipline.inspect}"
+  end
+
+  # PartyGame#data[:result] wie im alten Parser, der die HTML-Detailzeile übernahm (Goldens: README cc_tm).
+  # Mit Aufnahmen (Karambol, 14.1): „Ergebnis:" = Sieg/Remis/Niederlage aus der Punkte-Spalte (2:0 ⇒ 1:0),
+  # „Punkte:" = Bälle; „Aufn.:" eine Zahl, wenn beide gleich (Biathlon: ohne). Ohne Aufnahmen (8/9/10-Ball,
+  # Snooker): „Ergebnis:" = Racks/Frames, „Punkte:" = Punkte-Spalte. Nicht ausgetragen: beides „0:0".
   def legacy_game_result(game)
+    return {"Ergebnis:" => "0:0", "Punkte:" => "0:0"} if game.score_a.nil?
+    return {"Ergebnis:" => "#{game.score_a}:#{game.score_b}", "Punkte:" => "#{game.points_a}:#{game.points_b}"} if game.innings_a.nil?
+
     ergebnis = if game.points_a > game.points_b then "1:0"
     elsif game.points_a < game.points_b then "0:1"
     else
       "1:1"
     end
-    {
-      "Ergebnis:" => ergebnis,
-      "Punkte:" => "#{game.score_a}:#{game.score_b}",
-      "Aufn.:" => (game.innings_a == game.innings_b) ? game.innings_a.to_s : "#{game.innings_a}/#{game.innings_b}",
-      "HS:" => "#{game.hs_a}/#{game.hs_b}",
-      "GD:" => "#{game.avg_a}/#{game.avg_b}"
-    }
+    result = {"Ergebnis:" => ergebnis, "Punkte:" => "#{game.score_a}:#{game.score_b}"}
+    unless WITHOUT_INNINGS.include?(legacy_discipline(game))
+      result["Aufn.:"] = (game.innings_a == game.innings_b) ? game.innings_a.to_s : "#{game.innings_a}/#{game.innings_b}"
+    end
+    result.merge("HS:" => "#{game.hs_a}/#{game.hs_b}", "GD:" => "#{game.avg_a}/#{game.avg_b}")
   end
 
   # --- intern ---------------------------------------------------------------------------------------
+
+  def head_name(runs)
+    runs.sort_by { |r| [-r.y, r.x] }.map(&:text).join(" ").presence or raise UnexpectedPage, "Spielbericht: Teamname fehlt"
+  end
+
+  # Spielblock zwischen Gastgeber und Matchpunkte. Rundenköpfe „RUNDE n  Heim  Gast  Punkte“ liefern die Spalten.
+  # Jede Spielzeile beginnt mit der Spielnummer (x < 50); ihr gehört alles bis knapp über die nächste Spielzeile.
+  def parse_report_games(block)
+    headers = block.select { |r| r.text.match?(/\ARUNDE \d+\z/) }
+    raise UnexpectedPage, "Spielbericht: kein Rundenkopf „RUNDE n“" if headers.empty?
+
+    header_rows = headers.flat_map { |h| block.select { |r| (r.y - h.y).abs <= SAME_LINE } }
+    first_row = header_rows.select { |r| (r.y - headers.first.y).abs <= SAME_LINE }
+    gast_x = first_row.find { |r| r.text == "Gast" }&.x
+    punkte_x = first_row.find { |r| r.text == "Punkte" }&.x
+    raise UnexpectedPage, "Spielbericht: Rundenkopf ohne Spalten „Gast“/„Punkte“" unless gast_x && punkte_x
+
+    rest = block - header_rows
+    anchors = rest.select { |r| r.x < 50 && r.text.match?(/\A\d+\z/) }.sort_by { |r| -r.y }
+    raise UnexpectedPage, "Spielbericht: keine Einzelspiele" if anchors.empty?
+
+    stray = rest.select { |r| r.y > anchors.first.y + ROW }
+    raise UnexpectedPage, "Spielbericht: unbekannte Zeile im Spielblock: #{stray.first.text.inspect}" if stray.any?
+
+    frame_ys = rest.select { |r| r.text.match?(/\AFrame \d+\z/) }.map(&:y)
+    anchors.each_with_index.map do |anchor, ix|
+      lower = anchors[ix + 1] ? anchors[ix + 1].y + ROW : -Float::INFINITY
+      band = rest.select { |r| r.y <= anchor.y + ROW && r.y > lower } - [anchor]
+      round_name = headers.select { |h| h.y > anchor.y }.min_by(&:y).text
+      parse_report_game(anchor, band, round_name, gast_x, punkte_x, frame_ys)
+    end
+  end
+
+  def parse_report_game(anchor, band, round_name, gast_x, punkte_x, frame_ys)
+    seqno = anchor.text.to_i
+    unknown = ->(r) { raise UnexpectedPage, "Spielbericht: unbekannte Zeile im Spielblock (Spiel #{seqno}): #{r.text.inspect}" }
+    g = {discipline: nil, pos_a: nil, pos_b: nil, score: nil, points: nil, names_a: [], names_b: [], innings_a: nil, innings_b: nil}
+    set = ->(key, value, r) { g[key].nil? ? g[key] = value : unknown.call(r) }
+    row, below = band.partition { |r| (r.y - anchor.y).abs <= ROW }
+    row.each do |r|
+      case r.text
+      when /\A\(x\d+\)\z/ then next # Vorgabe-Faktor (Handicap)
+      when /\A\(H(\d+)\)\z/ then set.call(:pos_a, $1.to_i, r)
+      when /\A\(G(\d+)\)\z/ then set.call(:pos_b, $1.to_i, r)
+      when /\A(\d+):(\d+)\z/
+        if r.x >= punkte_x - 20 then set.call(:points, [$1.to_i, $2.to_i], r)
+        elsif r.x < gast_x then set.call(:score, [$1.to_i, $2.to_i], r)
+        else
+          unknown.call(r)
+        end
+      else
+        if r.x < 125 then set.call(:discipline, r.text, r)
+        elsif r.x < gast_x then g[:names_a] << r
+        elsif r.x < punkte_x - 20 then g[:names_b] << r
+        else
+          unknown.call(r)
+        end
+      end
+    end
+    below.each do |r|
+      next if r.text.match?(/\A\(x\d+\)\z/) || frame_ys.any? { |fy| (r.y - fy).abs <= SAME_LINE }
+
+      m = r.text.match(/\AAufnahmen: (\d+) · Ø: ([\d,]+) · Serie: (\d+)\z/) or unknown.call(r)
+      set.call((r.x < gast_x) ? :innings_a : :innings_b, [m[1].to_i, m[2].tr(",", "."), m[3].to_i], r)
+    end
+    raise UnexpectedPage, "Spielbericht: Spiel #{seqno} ohne Disziplin" unless g[:discipline]
+
+    played = g[:score] || g[:points] || g[:names_a].any? || g[:names_b].any?
+    if played && !(g[:score] && g[:points] && g[:names_a].any? && g[:names_b].any?)
+      raise UnexpectedPage, "Spielbericht: Spiel #{seqno} unvollständig (Stand, Punkte oder Spieler fehlt)"
+    end
+    raise UnexpectedPage, "Spielbericht: Spiel #{seqno} mit Aufnahmen nur einer Seite" if g[:innings_a].nil? != g[:innings_b].nil?
+    raise UnexpectedPage, "Spielbericht: Spiel #{seqno} ohne Ergebnis, aber mit Aufnahmen" if !played && g[:innings_a]
+
+    names = ->(rs) { rs.sort_by { |r| [-r.y, r.x] }.map(&:text) }
+    ia = g[:innings_a] || []
+    ib = g[:innings_b] || []
+    Game.new(round_name: round_name, seqno: seqno, discipline: g[:discipline], pos_a: g[:pos_a],
+      players_a: names.call(g[:names_a]), score_a: g[:score]&.first, score_b: g[:score]&.last,
+      players_b: names.call(g[:names_b]), pos_b: g[:pos_b], points_a: g[:points]&.first, points_b: g[:points]&.last,
+      innings_a: ia[0], avg_a: ia[1], hs_a: ia[2], innings_b: ib[0], avg_b: ib[1], hs_b: ib[2])
+  end
 
   def doc_for(html)
     return html if html.is_a?(Nokogiri::HTML::Document)

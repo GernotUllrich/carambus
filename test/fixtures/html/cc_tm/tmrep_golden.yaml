@@ -1,0 +1,66 @@
+# Golden der Spielbericht-PDFs (Plan 56-03c): so hat der alte GET-Weg (sb_spielbericht) die PartyGames in Prod
+# gespeichert — Prod lesend abgefragt am 2026-12-07 (Saison 2026/2027, Partien vor dem Umbau 28.11.).
+# je Spiel: [seqno, PartyGame#name, Heim-Spieler, Gast-Spieler, data["result"]]
+# Doppel: Namen so, wie das PDF sie zeigt (oben zuerst). Prod hielt für BVW 16631/5 nur den jeweils ersten Spieler,
+# für DBU 9210 ein Team (Barkhofen/Wansner, Stadler/Stadler) — die Spieler-Zuordnung gehört zu 56-03d.
+tmrep_bvb_531_31771.pdf:
+  head: [309, "BFC Fortuna Berlin 1", "Snookerfabrik 2", "3:0", "3:0"]
+  games:
+    - [1, "Spiel 1::Snooker (15reds)", ["Alexander Tutschek"], ["Oliver Cramer"], {"Ergebnis:": "2:0", "Punkte:": "1:0"}]
+    - [2, "Spiel 2::Snooker (15reds)", ["Knut Hagedorn"], ["Nicola Hanser"], {"Ergebnis:": "2:0", "Punkte:": "1:0"}]
+    - [3, "Spiel 3::Snooker (15reds)", ["Guanzhi Feng"], ["Christian Oehmicke"], {"Ergebnis:": "2:1", "Punkte:": "1:0"}]
+tmrep_bvs_141_5236.pdf:
+  head: [18, "BSV Spiesen-Elversberg 1", "BC Großrosseln 2", "4:4", "1:1"]
+  games:
+    - [1, "Spiel 1::Dreiband groß", ["Joachim Staden"], ["Pierre Ponsing"], {"Ergebnis:": "1:0", "Punkte:": "21:17", "Aufn.:": "50", "HS:": "2/3", "GD:": "0.420/0.340"}]
+    - [2, "Spiel 2::Dreiband groß", ["Gerd Hasmann"], ["Jörg Mülder"], {"Ergebnis:": "0:1", "Punkte:": "19:34", "Aufn.:": "50", "HS:": "3/6", "GD:": "0.380/0.680"}]
+    - [3, "Spiel 3::Dreiband groß", ["Robert Weiß"], ["Béné Infantino"], {"Ergebnis:": "1:0", "Punkte:": "19:14", "Aufn.:": "50", "HS:": "3/3", "GD:": "0.380/0.280"}]
+    - [4, "Spiel 4::Dreiband groß", ["Jack Lehmann"], ["Susanne Stengel-Ponsing"], {"Ergebnis:": "0:1", "Punkte:": "15:21", "Aufn.:": "50", "HS:": "3/4", "GD:": "0.300/0.420"}]
+tmrep_bvs_145_5371.pdf:
+  head: [11, "BC Großrosseln 1", "C.d.B. Saargemünd 1", "2:6", "0:2"]
+  games:
+    - [1, "Spiel 1::Cadre 38/2", [], [], {"Ergebnis:": "0:0", "Punkte:": "0:0"}]
+    - [2, "Spiel 2::Cadre 38/2", [], [], {"Ergebnis:": "0:0", "Punkte:": "0:0"}]
+    - [3, "Spiel 3::Cadre 38/2", [], [], {"Ergebnis:": "0:0", "Punkte:": "0:0"}]
+    - [4, "Spiel 4::Cadre 38/2", [], [], {"Ergebnis:": "0:0", "Punkte:": "0:0"}]
+    - [5, "Spiel 5::Freie Partie klein", ["Serge Ippolito"], ["Nicolas Perrin"], {"Ergebnis:": "0:1", "Punkte:": "136:250", "Aufn.:": "8", "HS:": "50/85", "GD:": "17.00/31.25"}]
+    - [6, "Spiel 6::Freie Partie klein", ["Christian Oswald"], ["Luigi Gei"], {"Ergebnis:": "0:1", "Punkte:": "153:250", "Aufn.:": "20", "HS:": "58/58", "GD:": "7.65/12.50"}]
+    - [7, "Spiel 7::Freie Partie klein", ["Béné Infantino"], ["Thomas Calisse"], {"Ergebnis:": "1:0", "Punkte:": "200:171", "Aufn.:": "18", "HS:": "48/58", "GD:": "11.11/9.50"}]
+    - [8, "Spiel 8::Freie Partie klein", ["Jürgen Scherer"], ["Joel Bonnefoy"], {"Ergebnis:": "0:1", "Punkte:": "41:98", "Aufn.:": "20", "HS:": "7/28", "GD:": "2.05/4.90"}]
+tmrep_bvs_147_5471.pdf:
+  head: [15, "BSV Dillingen 2", "BC Elversberg 1", "6:2", "2:0"]
+  games:
+    - [1, "Spiel 1::Dreiband klein", ["Gerhard Heinrich"], ["Peter Bernarding"], {"Ergebnis:": "0:1", "Punkte:": "31:36", "Aufn.:": "40", "HS:": "5/5", "GD:": "0.775/0.900"}]
+    - [2, "Spiel 2::Dreiband klein", ["Benaicha Bouselham"], ["Rainer Helfgen"], {"Ergebnis:": "1:0", "Punkte:": "31:24", "Aufn.:": "40", "HS:": "5/3", "GD:": "0.775/0.600"}]
+    - [3, "Spiel 3::Dreiband klein", ["Engelbert Jakobs"], ["Dagobert Flick"], {"Ergebnis:": "1:0", "Punkte:": "28:24", "Aufn.:": "40", "HS:": "4/3", "GD:": "0.700/0.600"}]
+    - [4, "Spiel 4::Dreiband klein", ["Thomas Groß"], ["Rolf Heller"], {"Ergebnis:": "1:0", "Punkte:": "25:6", "Aufn.:": "40", "HS:": "5/2", "GD:": "0.625/0.150"}]
+tmrep_bvw_354_15101.pdf:
+  head: [4022, "BC GT Buer 1", "TuS Kaltehardt 1", "4:4", "1:1"]
+  games:
+    - [1, "Spiel 1::Freie Partie klein", ["Roger Schaewe"], ["Dietmar Steinau"], {"Ergebnis:": "1:0", "Punkte:": "210:168", "Aufn.:": "15", "HS:": "59/62", "GD:": "14.00/11.20"}]
+    - [2, "Spiel 2::Einband klein", ["Edwin Kurmann"], ["Volkmar Rudolph"], {"Ergebnis:": "1:0", "Punkte:": "100:38", "Aufn.:": "13", "HS:": "25/14", "GD:": "7.69/2.92"}]
+    - [3, "Spiel 3::Cadre 35/2", ["Dirk Dröge"], ["Rainer Waldbauer"], {"Ergebnis:": "0:1", "Punkte:": "3:200", "Aufn.:": "2", "HS:": "3/178", "GD:": "1.50/100.00"}]
+    - [4, "Spiel 4::Cadre 52/2", ["Gert Musberg"], ["Ulrich Synek"], {"Ergebnis:": "0:1", "Punkte:": "117:150", "Aufn.:": "11", "HS:": "33/61", "GD:": "10.63/13.63"}]
+tmrep_bvw_330_16199.pdf:
+  head: [8126, "The Breakers Oberhausen 6", "BC Oberhausen 8", "4:4", "1:1"]
+  games:
+    - [1, "Spiel 1::14.1 endlos", ["Dirk Weißenfels"], ["Michael Hirschmann"], {"Ergebnis:": "0:1", "Punkte:": "20:45", "Aufn.:": "13/14", "HS:": "7/10", "GD:": "1.54/3.21"}]
+    - [2, "Spiel 2::8-Ball", ["Jan Weißenfels"], ["Melanie Liniek"], {"Ergebnis:": "4:3", "Punkte:": "1:0"}]
+    - [3, "Spiel 3::9-Ball", ["Michael Bolder"], ["Klaus Kühnlenz"], {"Ergebnis:": "3:4", "Punkte:": "0:1"}]
+    - [4, "Spiel 4::10-Ball", ["Peter Herdt"], ["Klaus Elendt"], {"Ergebnis:": "4:1", "Punkte:": "1:0"}]
+    - [5, "Spiel 5::14.1 endlos", ["Wolfgang Peekel"], ["Klaus Kühnlenz"], {"Ergebnis:": "1:0", "Punkte:": "45:27", "Aufn.:": "34/33", "HS:": "8/4", "GD:": "1.32/0.82"}]
+    - [6, "Spiel 6::8-Ball", ["Peter Herdt"], ["Michael Hirschmann"], {"Ergebnis:": "1:4", "Punkte:": "0:1"}]
+    - [7, "Spiel 7::10-Ball", ["Jan Weißenfels"], ["Melanie Liniek"], {"Ergebnis:": "2:4", "Punkte:": "0:1"}]
+    - [8, "Spiel 8::9-Ball", ["Dirk Weißenfels"], ["Klaus Elendt"], {"Ergebnis:": "4:2", "Punkte:": "1:0"}]
+tmrep_bvw_380_16631.pdf:
+  head: [34008, "BC Grün-Weiß Wanne BI", "BC Tümmler Lindenhorst BI", "1:4", "0:2"]
+  games:
+    - [1, "Spiel 1::Biathlon", ["Thomas Wember"], ["Thomas Kellner"], {"Ergebnis:": "0:1", "Punkte:": "110:120", "HS:": "3/8", "GD:": "0.916/1.090"}]
+    - [2, "Spiel 2::Biathlon", ["Michael Krauth"], ["Bernd Stuhlmann"], {"Ergebnis:": "0:1", "Punkte:": "109:120", "HS:": "7/6", "GD:": "0.908/1.100"}]
+    - [3, "Spiel 3::Biathlon", ["Thomas Wember"], ["Bernd Stuhlmann"], {"Ergebnis:": "0:1", "Punkte:": "99:120", "HS:": "10/4", "GD:": "0.825/1.212"}]
+    - [4, "Spiel 4::Biathlon", ["Michael Krauth"], ["Thomas Kellner"], {"Ergebnis:": "0:1", "Punkte:": "65:120", "HS:": "2/10", "GD:": "0.541/1.846"}]
+    - [5, "Spiel 5::Biathlon Doppel", ["Thomas Wember", "Michael Krauth"], ["Bernd Stuhlmann", "Thomas Kellner"], {"Ergebnis:": "1:0", "Punkte:": "120:102", "HS:": "8/7", "GD:": "1.176/0.850"}]
+tmrep_dbu_206_9210.pdf:
+  head: [60, "Barkhofen / Wansner", "Stadler / Stadler", "3:5", "0:0"]
+  games:
+    - [1, "Spiel 1::8-Ball Doppel", ["Ivonne Barkhofen", "Andre Wansner"], ["Chantal Stadler", "Dennis Stadler"], {"Ergebnis:": "3:5", "Punkte:": "0:1"}]

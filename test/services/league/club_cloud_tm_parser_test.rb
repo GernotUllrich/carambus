@@ -170,14 +170,54 @@ class League::ClubCloudTmParserTest < ActiveSupport::TestCase
     assert_raises(P::UnexpectedPage) { P.legacy_game_name(game.with(discipline: "Unbekannt (xy)")) }
   end
 
-  test "Spielbericht: unbekannte Zeile im Spielblock ist ein Fehler, keine Auslassung" do
-    lines = PDF::Reader.new(DIR.join("tmrep_220_9220.pdf").to_s).pages.flat_map { |pg| pg.text.lines.map(&:rstrip) }
-    assert_equal 4, P.parse_report_lines(lines).games.size, "Gegenprobe: unverändert lesbar"
+  def report_runs(name)
+    PDF::Reader.new(DIR.join(name).to_s).pages.first.runs(merge: true)
+      .map { |r| P::Run.new(x: r.x, y: r.y, text: r.text.strip) }.reject { |r| r.text.empty? }
+  end
 
-    at = lines.index { |l| l.include?("Volkan Cetin") }
-    tampered = lines.dup.insert(at + 1, "  1a    Shootout   (H1)  Volkan Cetin  1:0")
-    error = assert_raises(P::UnexpectedPage) { P.parse_report_lines(tampered) }
-    assert_match(/unbekannte Zeile im Spielblock/, error.message)
+  test "Spielbericht: unbekannte Zeile im Spielblock ist ein Fehler, keine Auslassung" do
+    runs = report_runs("tmrep_220_9220.pdf")
+    assert_equal 4, P.parse_report_runs(runs).games.size, "Gegenprobe: unverändert lesbar"
+
+    cetin = runs.find { |r| r.text == "Volkan Cetin" }
+    [P::Run.new(x: 58, y: cetin.y - 12, text: "Shootout 1:0"), # eigene Zeile unter dem Spiel
+      P::Run.new(x: 58, y: cetin.y + 11, text: "Shootout")].each do |extra| # zwischen Rundenkopf und erstem Spiel
+      error = assert_raises(P::UnexpectedPage) { P.parse_report_runs(runs + [extra]) }
+      assert_match(/unbekannte Zeile im Spielblock/, error.message)
+    end
+    error = assert_raises(P::UnexpectedPage) { P.parse_report_runs(runs - [cetin]) }
+    assert_match(/unvollständig/, error.message, "fehlender Spieler ist kein leeres Spiel")
+  end
+
+  # --- 56-03c: alle Sparten, Golden aus Prod (tmrep_golden.yaml) ------------------------------------------
+
+  GOLDEN = YAML.load_file(Rails.root.join("test/fixtures/html/cc_tm/tmrep_golden.yaml"))
+
+  GOLDEN.each do |file, golden|
+    test "Spielbericht-PDF #{file}: Einzelspiele exakt wie vom alten Parser gespeichert" do
+      report = P.parse_report_pdf(File.binread(DIR.join(file)))
+
+      assert_equal golden["head"],
+        [report.party_no, report.team_a_name, report.team_b_name, report.result, report.match_points]
+      actual = report.games.map { |g| [g.seqno, P.legacy_game_name(g), g.players_a, g.players_b, P.legacy_game_result(g)] }
+      assert_equal golden["games"], actual
+    end
+  end
+
+  test "Spielbericht: Doppel mit zwei Spielern je Seite, Einzel-Accessor verbindet sie" do
+    game = P.parse_report_pdf(File.binread(DIR.join("tmrep_dbu_206_9210.pdf"))).games.first
+
+    assert_equal "Ivonne Barkhofen / Andre Wansner", game.player_a
+    assert_equal [3, 5, 0, 1], [game.score_a, game.score_b, game.points_a, game.points_b]
+    assert_nil game.innings_a
+  end
+
+  test "Spielbericht: Runden aus dem Rundenkopf, nicht ausgetragene Spiele ohne Spieler" do
+    pool = P.parse_report_pdf(File.binread(DIR.join("tmrep_bvw_330_16199.pdf")))
+    assert_equal ["RUNDE 1"] * 4 + ["RUNDE 2"] * 4, pool.games.map(&:round_name)
+
+    empty = P.parse_report_pdf(File.binread(DIR.join("tmrep_bvs_145_5371.pdf"))).games.first
+    assert_equal [[], [], nil, nil, 1, 1], [empty.players_a, empty.players_b, empty.score_a, empty.points_a, empty.pos_a, empty.pos_b]
   end
 
   # --- AC-4: unerwartete Seiten (HTML) ---------------------------------------------------------------
