@@ -222,6 +222,27 @@ class CalendarsControllerTest < ActionDispatch::IntegrationTest
       "zurueck zur Anfangssicht — Achsen und Monat fallen weg")
   end
 
+  # Crawl-Falle (2026-12-08): ein verteilter Crawler folgte den Filter-Links durch Disziplin ×
+  # Gruppe × Ort × Monat × Art × DBU × Druck und legte carambus.de lahm. Filter und Blaettern sind
+  # deshalb GET-Formulare; ein Link auf eine Filterkombination darf es nicht mehr geben.
+  test "Crawl-Falle: keine Links auf Filterkombinationen, Schalter sind Formulare, noindex" do
+    turnier!(0, "NDM Freie Partie")
+    kalender(month: @monat, kind: "single", dbu: "0")
+    assert_response :success
+
+    # Erlaubt: Anfang-Knopf (ohne Parameter) und Sprachwechsel (nur `locale`, zwei Werte).
+    kalender_links = css_select("a[href]").map { |a| a["href"] }.select { |h| h.start_with?("/calendar") }
+    filter_links = kalender_links.reject { |h| (Rack::Utils.parse_query(URI(h).query).keys - ["locale"]).empty? }
+    assert_empty filter_links, "kein Link auf eine Filterkombination"
+    assert_includes kalender_links, "/calendar"
+
+    schalter = css_select("form[action='/calendar'][method=get]")
+    assert schalter.size >= 5, "Blaettern, Art, DBU und Druck sind Formulare (#{schalter.size})"
+    assert(schalter.any? { |f| f.at_css("input[name=print][value='1']") && f["target"] == "_blank" },
+      "Drucken bleibt ein neues Fenster")
+    assert_select "meta[name=robots][content=?]", "noindex, nofollow"
+  end
+
   # Seit dem Wegfall der Einzelmonats-Ansichten traegt die KACHEL den Hinweis: der Strom zeigt
   # viele Monate, ein seitenweiter Leer-Hinweis waere dort sinnlos.
   # --- Ortsfilter, einklappbare Gruppen, Drucken (2026-08-28) --------------------------------

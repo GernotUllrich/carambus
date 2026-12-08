@@ -40,13 +40,14 @@
       Siehe docs/ui-conventions.md, Abschnitt 6. %>
   <%- nav_klasse = scoreboard_context? ? "btn btn-white px-6 py-3 text-2xl rounded-none" : "btn btn-white px-2 py-1 text-sm rounded-none" %>
   <span class="inline-flex rounded-md border <%= scoreboard_context? ? "border-2 border-gray-400 dark:border-gray-500" : "border-gray-300 dark:border-gray-600" %> overflow-hidden">
-    <%= link_to "‹", calendar_url(month: (@month - 1.month).strftime("%Y-%m")),
-          class: "#{nav_klasse} border-0",
+    <%# Formulare statt Links: siehe CalendarsHelper#calendar_filter_button (Crawl-Falle). %>
+    <%= calendar_filter_button "‹", calendar_url(month: (@month - 1.month).strftime("%Y-%m")),
+          css_class: "#{nav_klasse} border-0",
           "aria-label": t("calendars.filter.prev_month") %>
-    <%= link_to t("calendars.filter.today"), calendar_url(month: Date.current.strftime("%Y-%m")),
-          class: "#{nav_klasse} border-x border-y-0" %>
-    <%= link_to "›", calendar_url(month: (@month + 1.month).strftime("%Y-%m")),
-          class: "#{nav_klasse} border-0",
+    <%= calendar_filter_button t("calendars.filter.today"), calendar_url(month: Date.current.strftime("%Y-%m")),
+          css_class: "#{nav_klasse} border-x border-y-0" %>
+    <%= calendar_filter_button "›", calendar_url(month: (@month + 1.month).strftime("%Y-%m")),
+          css_class: "#{nav_klasse} border-0",
           "aria-label": t("calendars.filter.next_month") %>
   </span>
 
@@ -83,13 +84,13 @@
 
   <%# Einzel/Mannschaft — die Achse, die Turniere von Liga-Spieltagen trennt. %>
   <span class="inline-flex rounded-full border border-gray-300 dark:border-gray-600 overflow-hidden">
-    <%= link_to t("calendars.filter.kind_all"), calendar_url(kind: nil, group: nil),
-          class: "btn #{@kind.nil? ? 'btn-primary' : 'btn-white'} px-3 py-1 text-xs rounded-none border-0" %>
-    <%= link_to t("calendars.filter.kind_single"), calendar_url(kind: "single"),
-          class: "btn #{@kind == 'single' ? 'btn-primary' : 'btn-white'} px-3 py-1 text-xs rounded-none border-0" %>
+    <%= calendar_filter_button t("calendars.filter.kind_all"), calendar_url(kind: nil, group: nil),
+          css_class: "btn #{@kind.nil? ? 'btn-primary' : 'btn-white'} px-3 py-1 text-xs rounded-none border-0" %>
+    <%= calendar_filter_button t("calendars.filter.kind_single"), calendar_url(kind: "single"),
+          css_class: "btn #{@kind == 'single' ? 'btn-primary' : 'btn-white'} px-3 py-1 text-xs rounded-none border-0" %>
     <%# "Mannschaft" schliesst eine gewaehlte Gruppe aus — Spieltage tragen keine Kategorie. %>
-    <%= link_to t("calendars.filter.kind_team"), calendar_url(kind: "team", group: nil),
-          class: "btn #{@kind == 'team' ? 'btn-primary' : 'btn-white'} px-3 py-1 text-xs rounded-none border-0" %>
+    <%= calendar_filter_button t("calendars.filter.kind_team"), calendar_url(kind: "team", group: nil),
+          css_class: "btn #{@kind == 'team' ? 'btn-primary' : 'btn-white'} px-3 py-1 text-xs rounded-none border-0" %>
   </span>
 
   <%# Turniergruppe — nur wenn der Ausschnitt mehr als eine hergibt. %>
@@ -128,17 +129,17 @@
       ZUSAETZLICH zur Scope-Region dazu. Steht die Scope-Region schon auf DBU, ist er sinnlos. %>
   <% unless @region.shortname == "DBU" %>
     <span class="inline-flex rounded-full border border-gray-300 dark:border-gray-600 overflow-hidden ml-auto">
-      <%= link_to t("calendars.filter.with_dbu"), calendar_url(dbu: nil),
-            class: "btn #{@include_dbu ? 'btn-primary' : 'btn-white'} px-3 py-1 text-xs rounded-none border-0" %>
-      <%= link_to t("calendars.filter.region_only", region: @region.shortname.presence || @region.name), calendar_url(dbu: "0"),
-            class: "btn #{@include_dbu ? 'btn-white' : 'btn-primary'} px-3 py-1 text-xs rounded-none border-0" %>
+      <%= calendar_filter_button t("calendars.filter.with_dbu"), calendar_url(dbu: nil),
+            css_class: "btn #{@include_dbu ? 'btn-primary' : 'btn-white'} px-3 py-1 text-xs rounded-none border-0" %>
+      <%= calendar_filter_button t("calendars.filter.region_only", region: @region.shortname.presence || @region.name), calendar_url(dbu: "0"),
+            css_class: "btn #{@include_dbu ? 'btn-white' : 'btn-primary'} px-3 py-1 text-xs rounded-none border-0" %>
     </span>
   <% end %>
 
   <%# Drucken: eigene Ansicht ueber die GANZE Saison, ohne Navigation. Neues Fenster, damit der
       Strom, in dem man gerade liest, stehen bleibt. %>
-  <%= link_to t("calendars.filter.print"), calendar_url(print: "1"),
-        target: "_blank", rel: "noopener",
-        class: "btn btn-white px-2 py-1 text-xs rounded-pill" %>
+  <%= calendar_filter_button t("calendars.filter.print"), calendar_url(print: "1"),
+        target: "_blank",
+        css_class: "btn btn-white px-2 py-1 text-xs rounded-pill" %>
 
 </div>

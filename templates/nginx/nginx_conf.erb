@@ -102,6 +102,18 @@ server {
     }
 <% end %>
 
+<% if @config.fetch('calendar_limit_enabled', false) %>
+    # Kalender-Pfadgrenze (2026-12-08): Gesamtrate je Site gegen verteilte Crawler, die die
+    # Filterkombinationen abgrasen. Zone in /etc/nginx/conf.d/carambus_calendar_limit.conf (siehe
+    # carambus_master/templates/nginx/carambus_calendar_limit.conf) — ohne sie scheitert nginx -t.
+    # try_files reicht an Puma weiter: ein location-Block erbt nichts von `location /`.
+    location ^~ /calendar {
+        limit_req zone=calendar_all burst=10 nodelay;
+        limit_req_status 429;
+        try_files /__nonexistent__ @<%= @scenario['basename'] %>_upstream;
+    }
+
+<% end %>
     location / {
         root /var/www/<%= @scenario['basename'] %>/current/public;
         try_files $uri $uri/index.html $uri.html @<%= @scenario['basename'] %>_upstream;
@@ -210,6 +222,18 @@ server {
     }
 <% end %>
 
+<% if @config.fetch('calendar_limit_enabled', false) %>
+    # Kalender-Pfadgrenze (2026-12-08): Gesamtrate je Site gegen verteilte Crawler, die die
+    # Filterkombinationen abgrasen. Zone in /etc/nginx/conf.d/carambus_calendar_limit.conf (siehe
+    # carambus_master/templates/nginx/carambus_calendar_limit.conf) — ohne sie scheitert nginx -t.
+    # try_files reicht an Puma weiter: ein location-Block erbt nichts von `location /`.
+    location ^~ /calendar {
+        limit_req zone=calendar_all burst=10 nodelay;
+        limit_req_status 429;
+        try_files /__nonexistent__ @<%= @scenario['basename'] %>_upstream;
+    }
+
+<% end %>
     location / {
         root /var/www/<%= @scenario['basename'] %>/current/public;
         try_files $uri $uri/index.html $uri.html @<%= @scenario['basename'] %>_upstream;

@@ -18,8 +18,9 @@
 
   <span data-filter-group-target="options" class="inline-flex flex-wrap gap-1 items-center">
     <% options.each do |text, url, aktiv| %>
-      <%= link_to text, url,
-            class: "btn #{aktiv ? 'btn-primary' : 'btn-white'} px-2 py-1 text-xs rounded-pill" %>
+      <%# Formular statt Link: siehe CalendarsHelper#calendar_filter_button (Crawl-Falle). %>
+      <%= calendar_filter_button text, url,
+            css_class: "btn #{aktiv ? 'btn-primary' : 'btn-white'} px-2 py-1 text-xs rounded-pill" %>
     <% end %>
   </span>
 </span>

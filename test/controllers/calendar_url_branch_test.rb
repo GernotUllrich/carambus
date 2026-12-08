@@ -107,8 +107,8 @@ class CalendarUrlBranchTest < ActionDispatch::IntegrationTest
     kalender(month: @monat, branch: "Karambol")
     assert_response :success
     assert_match(/Karambol/, response.body)
-    assert_select "a[href=?]", calendar_path(month: @monat),
-      {minimum: 1}, "\"Alle Sparten\" fuehrt auf dieselbe Seite ohne branch"
+    assert_includes kalender_schalter, {"month" => @monat},
+      "\"Alle Sparten\" fuehrt auf dieselbe Seite ohne branch"
   end
 
   # Betreiber-Befund 2026-08-30: der fruehere Chip konnte die Sparte nur ENTFERNEN. Erwartet
@@ -121,12 +121,12 @@ class CalendarUrlBranchTest < ActionDispatch::IntegrationTest
     kalender(scope: {region: @region.id}, month: @monat, branch: "Karambol")
     assert_response :success
 
-    # Zuwaehlen: Kegel ist noch nicht gesetzt -> der Link fuehrt auf die Menge MIT Kegel.
-    assert_select "a[href*=?]", "branch=Karambol%2CKegel", {minimum: 1},
-      "eine weitere Sparte muss sich hinzuwaehlen lassen"
+    # Zuwaehlen: Kegel ist noch nicht gesetzt -> der Schalter fuehrt auf die Menge MIT Kegel.
+    assert(kalender_schalter.any? { |f| f["branch"] == "Karambol,Kegel" },
+      "eine weitere Sparte muss sich hinzuwaehlen lassen")
 
-    # Abwaehlen: Karambol ist gesetzt -> der Link fuehrt auf die leere Menge, also ohne Parameter.
-    assert_select "a[href=?]", calendar_path(month: @monat), {minimum: 1},
+    # Abwaehlen: Karambol ist gesetzt -> der Schalter fuehrt auf die leere Menge, also ohne Parameter.
+    assert_includes kalender_schalter, {"month" => @monat},
       "die gesetzte Sparte muss sich abwaehlen lassen"
   end
 
@@ -137,8 +137,8 @@ class CalendarUrlBranchTest < ActionDispatch::IntegrationTest
     kalender(scope: {region: @region.id}, month: @monat, branch: "Karambol,Kegel")
     assert_response :success
     assert_match(/Karambol \+ Kegel/, response.body, "der Selektor nennt die ganze Auswahl")
-    assert_select "a[href*=?]", "branch=Kegel", {minimum: 1},
-      "Karambol abwaehlen laesst Kegel stehen"
+    assert(kalender_schalter.any? { |f| f["branch"] == "Kegel" },
+      "Karambol abwaehlen laesst Kegel stehen")
   end
 
   # Sonst traegt die erste Kachel den Filter und jede nachgeladene nicht.
@@ -147,8 +147,8 @@ class CalendarUrlBranchTest < ActionDispatch::IntegrationTest
 
     kalender(month: @monat, branch: "Karambol")
     assert_response :success
-    assert_select "a[href*=?]", "branch=Karambol",
-      {minimum: 1}, "die Monatsnavigation muss die Sparte mitnehmen"
+    assert(kalender_schalter.any? { |f| f["branch"] == "Karambol" && f["month"] != @monat },
+      "die Monatsnavigation muss die Sparte mitnehmen")
     assert_match(/branch=Karambol|branch&quot;:&quot;Karambol/, response.body)
 
     get calendar_months_url(from: @monat, count: 1, branch: "Karambol")
@@ -220,5 +220,13 @@ class CalendarUrlBranchTest < ActionDispatch::IntegrationTest
     assert_response :success
     refute_match(/NDM 8-Ball zwei/, response.body,
       "auch nachgeladene Kacheln bleiben eingeschraenkt")
+  end
+
+  # Die Filter-/Blaetter-Schalter der Leiste als Parameter-Hashes. Seit 2026-12-08 sind es
+  # GET-Formulare statt Links (Crawl-Falle, CalendarsHelper#calendar_filter_button).
+  def kalender_schalter
+    css_select("form[action='#{calendar_path}'][method=get]").map do |form|
+      form.css("input[type=hidden]").to_h { |i| [i["name"], i["value"]] }
+    end
   end
 end

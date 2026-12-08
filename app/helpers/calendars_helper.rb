@@ -100,6 +100,23 @@ module CalendarsHelper
     calendar_path(base.merge(overrides).compact)
   end
 
+  # Ein Filter-/Blätter-Schalter als GET-Formular mit Knopf statt als Link.
+  #
+  # Crawl-Falle (2026-12-08): Als `<a href>` verlinkte jede Kalenderseite alle Nachbarkombinationen
+  # aus Disziplin × Gruppe × Ort × Monat × Art × DBU × Druck — ein praktisch endloser Linkgraph. Ein
+  # verteilter Crawler (3 000+ IPs) hat carambus.de damit lahmgelegt. Formulare folgen Crawler nicht;
+  # für Menschen sieht und verhält es sich gleich (auch ohne JavaScript, Turbo macht daraus einen Visit).
+  #
+  # `url` ist eine fertige Kalender-URL (calendar_url & Co.) — ihre Query wird zu versteckten Feldern.
+  # Das Formular ist `contents`, damit es die Knopfgruppen (inline-flex, overflow-hidden) nicht stört.
+  def calendar_filter_button(text, url, css_class:, target: nil, **button_html)
+    uri = URI.parse(url)
+    felder = Rack::Utils.parse_query(uri.query).map { |name, wert| hidden_field_tag(name, wert, id: nil) }
+    form_tag(uri.path, method: :get, enforce_utf8: false, target: target, class: "contents") do
+      safe_join(felder + [button_tag(text, type: "submit", name: nil, class: css_class, **button_html)])
+    end
+  end
+
   # Sparten-Namen -> Wert des `branch`-Parameters ("Karambol,Kegel"); leer -> nil, damit
   # `compact` ihn aus dem URL wirft. Nimmt Branch-Records oder blanke Namen.
   def calendar_branch_param(branches)
