@@ -284,6 +284,21 @@ starten: `system(…) || abort(…)` oder `sh`. Jede gitignorte Datei, die die T
 eine Vorlage, die der Workflow kopiert — und die Vorlage muss die Rolle haben, in der das Repo in
 Produktion läuft.
 
+### `pkill -f` über SSH trifft die eigene Shell
+
+`pkill -f "<muster>"` vergleicht mit der **ganzen Befehlszeile** jedes Prozesses. Wer es per
+`ssh host '… ; pkill -f "awk -F" ; …'` aufruft, hat das Muster selbst in der Befehlszeile der
+Remote-Shell (`bash -c '…'`) stehen — `pkill` beendet sie mit. Es gibt keine Fehlermeldung, nur
+`Exit code 255` von ssh und eine leere Ausgabe; alles nach dem `pkill` lief nie.
+
+**Beleg:** 2026-12-08 zweimal — einmal beim Aufräumen eines hängenden `grep -r` im Prod-Cache, einmal
+mit `pkill -u www-data -f "awk -F"` nach einem abgebrochenen Log-Probelauf (beide Male Exit 255,
+die folgende Abfrage lief nicht).
+
+**Ausweg:** Prozesse erst listen (`ps -u www-data -o pid,etime,args | grep '[a]wk'` — die Klammer
+verhindert, dass `grep` sich selbst findet), dann gezielt per PID beenden. Besser noch: lange
+Remote-Abfragen von vornherein mit `timeout 60 …` starten, dann bleibt nichts zum Aufräumen.
+
 ---
 
 ## Rails und Anwendungscode
