@@ -60,7 +60,8 @@ module League::ClubCloudTmParser
     "9-Ball" => "9-Ball",
     "10-Ball" => "10-Ball",
     "8-Ball Doppel" => "8-Ball Doppel",
-    "Snooker (15reds)" => "Snooker (15reds)"
+    "Snooker (15reds)" => "Snooker (15reds)",
+    "15-reds" => "Snooker (15reds)" # NBV/BBBV/SBV-Schreibweise (Nacht 08.12.2026); alter Weg: „Snooker (15reds)“
   }.freeze
   # Der alte Weg übernahm die HTML-Detailzeile; bei Biathlon trug sie keine Aufnahmen (Golden BVW 16631).
   WITHOUT_INNINGS = ["Biathlon", "Biathlon Doppel"].freeze

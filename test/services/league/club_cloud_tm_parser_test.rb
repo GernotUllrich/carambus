@@ -204,6 +204,18 @@ class League::ClubCloudTmParserTest < ActiveSupport::TestCase
     end
   end
 
+  # Nacht 08.12.2026: NBV/BBBV/SBV schreiben die Snooker-Disziplin „15-reds“ (BVB: „Snooker (15reds)“). Der alte Weg
+  # speicherte NBV-Snooker als „Snooker (15reds)“ im selben Format (Prod, Liga 9748 „Oberliga - Snooker“, Saison 18):
+  # Ergebnis = Frames, Punkte = 1:0/0:1. Kein Golden — Partie 9064 hatte nie PartyGames.
+  test "Spielbericht-PDF NBV 9064: Disziplin „15-reds“ ⇒ Snooker (15reds), Frames als Ergebnis" do
+    report = P.parse_report_pdf(File.binread(DIR.join("tmrep_nbv_348_9064.pdf")))
+
+    assert_equal ["1. BC Schwerin 1", "PBC The Gamblers 1", "3:3"], [report.team_a_name, report.team_b_name, report.result]
+    assert_equal ["Snooker (15reds)"], report.games.map { |g| P.legacy_discipline(g) }.uniq
+    assert_equal [1, "Spiel 1::Snooker (15reds)", ["Marian Dubowski"], ["Meik Schulz"], {"Ergebnis:" => "3:0", "Punkte:" => "1:0"}],
+      report.games.first.then { |g| [g.seqno, P.legacy_game_name(g), g.players_a, g.players_b, P.legacy_game_result(g)] }
+  end
+
   test "Spielbericht: Doppel mit zwei Spielern je Seite, Einzel-Accessor verbindet sie" do
     game = P.parse_report_pdf(File.binread(DIR.join("tmrep_dbu_206_9210.pdf"))).games.first
 

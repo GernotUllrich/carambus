@@ -124,6 +124,14 @@ class League::ClubCloudScraper < ApplicationService
       end
     end
     :written
+  rescue ClubCloudPublicClient::RateLimited => e
+    # Zu dicht abgerufen: vorübergehend, keine Sperre. Weitere Berichte dieser Region würden ebenfalls 429 liefern
+    # (je 3 Pausen à 30 s) ⇒ Berichts-Budget leeren, der Rest kommt im nächsten Lauf.
+    Rails.logger.warn "==== scrape ==== Partie #{party.cc_id} (#{@league.name}): Spielbericht #{e.message} — " \
+                      "Berichte dieser Region auf den nächsten Lauf verschoben"
+    @tm_client.budget[:left] = 0
+    @tm_client.budget[:deferred] += 1
+    :deferred
   rescue League::ClubCloudTmParser::UnexpectedPage, ClubCloudPublicClient::Error => e
     Rails.logger.warn "==== scrape ==== Partie #{party.cc_id} (#{@league.name}): Spielbericht " \
                       "#{e.class.name.demodulize} #{e.message} — 7 Tage gesperrt"
@@ -171,6 +179,8 @@ class League::ClubCloudScraper < ApplicationService
       return nil
     end
     @kader[team.id] = League::ClubCloudTmParser.parse_team(@tm_client.tm_post("tmtea.php", p))
+  rescue ClubCloudPublicClient::RateLimited
+    raise # tm_report verschiebt den Bericht, statt ihn als unauflösbar zu sperren
   rescue League::ClubCloudTmParser::UnexpectedPage, ClubCloudPublicClient::Error => e
     Rails.logger.info "==== scrape ==== Kader #{team.name}: #{e.class.name.demodulize} #{e.message}"
     @kader[team.id] = nil

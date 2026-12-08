@@ -80,9 +80,10 @@ class ClubCloudPublicClientTest < ActiveSupport::TestCase
 
   test "Fehler statt leerer Seite: 429 nach allen Wiederholungen oder anderer HTTP-Code" do
     c = client({}, codes: ["429"] * (ClubCloudPublicClient::RETRIES + 1))
-    assert_raises(ClubCloudPublicClient::Error) { c.clubs }
+    assert_raises(ClubCloudPublicClient::RateLimited) { c.clubs } # Unterklasse von Error: bisherige Rescues greifen
 
-    assert_raises(ClubCloudPublicClient::Error) { client({}, codes: %w[410]).club_doc(1) }
+    error = assert_raises(ClubCloudPublicClient::Error) { client({}, codes: %w[410]).club_doc(1) }
+    refute_kind_of ClubCloudPublicClient::RateLimited, error
   end
 
   test "Mindestabstand zwischen zwei Anfragen" do

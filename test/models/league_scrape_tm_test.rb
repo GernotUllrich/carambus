@@ -20,11 +20,13 @@ class LeagueScrapeTmTest < ActiveSupport::TestCase
     attr_accessor :budget
     attr_reader :posts
 
-    def initialize(budget, overview: "tmpla_overview_empty.html", pages: {"10|0|2026/2027|220" => LEAGUE_220}, reports: {})
+    def initialize(budget, overview: "tmpla_overview_empty.html", pages: {"10|0|2026/2027|220" => LEAGUE_220}, reports: {},
+      rate_limited: [])
       @budget = budget
       @overview = overview
       @pages = pages
       @reports = reports
+      @rate_limited = rate_limited # Seiten, die (nach allen Wiederholungen) mit HTTP 429 enden
       @posts = []
     end
 
@@ -32,6 +34,7 @@ class LeagueScrapeTmTest < ActiveSupport::TestCase
     def tm_report_pdf(p)
       @posts << ["tmrep.php", p]
       @budget[:left] -= 1
+      raise ClubCloudPublicClient::RateLimited, "HTTP 429 für POST tmrep.php" if @rate_limited.include?("tmrep.php")
       @reports[p] ? File.binread(DIR.join(@reports[p])) : "Forbidden"
     end
 
@@ -42,6 +45,8 @@ class LeagueScrapeTmTest < ActiveSupport::TestCase
     def tm_post(page, p)
       @posts << [page, p]
       @budget[:left] -= 1
+      raise ClubCloudPublicClient::RateLimited, "HTTP 429 für POST #{page}" if @rate_limited.include?(page)
+
       body = @pages[p]
       return "Forbidden" unless body
 
@@ -543,6 +548,33 @@ class LeagueScrapeTmTest < ActiveSupport::TestCase
     party_9220.update!(data: {"result" => "4:4"})
     run_tm(reports: {REPORT_9220 => "tmrep_220_9220.pdf"})
     assert_empty party_9220.reload.party_games, "Ergebnis der Partie weicht vom Bericht ab"
+  end
+
+  # Nacht 08.12.2026: 12 Berichte nach HTTP 429 für 7 Tage gesperrt, 38 Pausen à 30 s (~19 min). 429 = zu dicht
+  # abgerufen, nicht „Seite unlesbar“: Bericht verschoben, Region holt keine weiteren Berichte, keine Sperre.
+  test "Einzelspiele: HTTP 429 beim Bericht ⇒ deferred ohne Sperre, Region holt keine weiteren Berichte" do
+    rows = P.parse_league(LEAGUE_220).parties.count { |r| r.report_cc_id.to_i.positive? && r.report_p.present? && r.result.present? }
+    assert_operator rows, :>, 1, "Fixture braucht mehrere Berichte"
+    cache = ActiveSupport::Cache::MemoryStore.new
+    report_budget = {left: 50, deferred: 0}
+    client = run_tm(report_budget: report_budget, cache: cache, rate_limited: %w[tmrep.php])
+
+    assert_equal 1, client.posts.count { |page, _| page == "tmrep.php" }, "nach dem ersten 429 kein weiterer Bericht"
+    refute cache.exist?("tm_report_failed:#{party_9220.id}")
+    assert_empty league_220.parties.filter_map { |pa| pa.id if cache.exist?("tm_report_failed:#{pa.id}") }
+    assert_equal 0, report_budget[:left]
+    assert_operator report_budget[:deferred], :>=, rows
+  end
+
+  test "Einzelspiele: HTTP 429 beim Kader ⇒ deferred, nicht unresolved gesperrt" do
+    players_9220(skip: ["Volkan Cetin"])
+    dreiband
+    cache = ActiveSupport::Cache::MemoryStore.new
+    client = run_tm(reports: {REPORT_9220 => "tmrep_220_9220.pdf"}, cache: cache, rate_limited: %w[tmtea.php])
+
+    assert_empty party_9220.party_games
+    refute cache.exist?("tm_report_failed:#{party_9220.id}")
+    assert_equal 1, client.posts.count { |page, _| page == "tmtea.php" }
   end
 
   test "Einzelspiele: Gate überspringt die Liga, fehlender Bericht wird trotzdem geholt" do

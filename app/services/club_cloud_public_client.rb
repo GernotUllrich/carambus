@@ -21,6 +21,8 @@
 # auch Wiederholungen. Das Budget gilt je Lauf; zwei Läufe im selben Fenster teilen sich das Kontingent trotzdem.
 class ClubCloudPublicClient
   class Error < StandardError; end
+  # HTTP 429 auch nach allen Wiederholungen: zu dicht abgerufen (bzw. IP gesperrt) — vorübergehend, kein Seitenfehler.
+  class RateLimited < Error; end
 
   MIN_INTERVAL = 2.0
   PAUSE_SECONDS = 30
@@ -105,7 +107,9 @@ class ClubCloudPublicClient
       @budget[:left] -= 1 if @budget
       code, body = @http.call(uri, form)
       return body.to_s if code.to_i == 200
-      raise Error, "HTTP #{code} für POST #{uri} #{form.inspect}" unless code.to_i == 429 && attempt < RETRIES
+      unless code.to_i == 429 && attempt < RETRIES
+        raise (code.to_i == 429) ? RateLimited : Error, "HTTP #{code} für POST #{uri} #{form.inspect}"
+      end
 
       Rails.logger.info "===== scrape ===== HTTP 429 für POST #{uri} — Pause #{PAUSE_SECONDS}s (Versuch #{attempt + 1})"
       @sleeper.call(PAUSE_SECONDS)
