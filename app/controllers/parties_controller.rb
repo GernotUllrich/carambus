@@ -1,4 +1,5 @@
 class PartiesController < ApplicationController
+  include PublicRateLimit # 57-01: anonyme Massenabrufe bremsen
   include FiltersHelper
   # TODO: callback needed?:  protect_from_forgery except: :search
   # Plan 20-02: Start des PartyMonitors und Begegnungsleiter folgen der PartyPolicy

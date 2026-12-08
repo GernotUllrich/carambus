@@ -44,7 +44,7 @@
         <td class="p-3"><%= player.nickname %></td>
         <td class="p-3"><%= player.firstname %></td>
         <td class="p-3"><%= player.title %></td>
-        <td class="p-3"><%= link_to_if player.source_url.present?, player.source_url.present? ? URI.parse(player.source_url).host : "", player.source_url, class: "green_link", target: :_blank %></td>
+        <td class="p-3"><%= source_link(player.source_url, variant: :compact, link_class: "green_link") %></td>
         <td class="p-3"><%= player.sync_date.andand.to_date %></td>
 
         <td>
@@ -54,6 +54,7 @@
     <% end %>
     </tbody>
   </table>
+  <%= source_footnote %>
 </div>
 <%= form_tag merge_players_path, method: :post do %>
   <%= label_tag "merge" %><%= number_field_tag "merge", nil, placeholder: "master player id", class: "px-4 py-2 rounded-md border border-gray-300 bg-white text-gray-800 placeholder-gray-400 shadow-sm focus:outline-none focus:ring-2 focus:ring-primary-500 dark:bg-gray-800 dark:border-gray-600 dark:text-gray-200 dark:placeholder-gray-400" %>

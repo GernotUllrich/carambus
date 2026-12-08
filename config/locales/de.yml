@@ -720,6 +720,10 @@ de:
     updated_at: updated at
   something_went_wrong: Da ist was schief gegangen
   sort_by: 'Sortiere nach:'
+  public_rate_limit:
+    too_many_requests: Zu viele Anfragen in kurzer Zeit. Bitte eine Minute warten. Für Daten in größerem Umfang bitte an den Betreiber wenden.
+  source_link:
+    current_only_at_source: Aktueller Stand nur dort – Carambus zeigt eine Kopie
   spielleiter_chat:
     title: Sportwart-Assistent
     as_pdf: Als PDF

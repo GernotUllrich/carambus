@@ -79,10 +79,9 @@ module ScaffoldHelper
 
     # H38: source_url einheitlich als Host-Link (statt voller URL) — spiegelt die "Quelle"+Host-
     # Konvention der bespoke Show-Seiten (clubs/tournaments/parties/players) auf allen generischen Cards.
+    # 57-01: mit Hinweis „aktueller Stand nur an der Quelle“ (SourceLinkHelper).
     if attr.to_s == "source_url" && value.is_a?(String) && value.match?(%r{\Ahttps?://})
-      host = (URI.parse(value).host rescue value)
-      return link_to(host, value, target: "_blank", rel: "noopener",
-                     class: "text-primary-600 hover:text-primary-700 break-all")
+      return source_link(value, link_class: "text-primary-600 hover:text-primary-700 break-all")
     end
 
     case value

@@ -708,6 +708,10 @@ en:
     updated_at: updated at
   something_went_wrong: Something went wrong
   sort_by: 'Sort by:'
+  public_rate_limit:
+    too_many_requests: Too many requests in a short time. Please wait a minute. For larger amounts of data, please contact the operator.
+  source_link:
+    current_only_at_source: Current data only at the source – Carambus shows a copy
   spielleiter_chat:
     title: Tournament Director Assistant
     as_pdf: As PDF

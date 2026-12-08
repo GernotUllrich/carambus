@@ -1,6 +1,7 @@
 # frozen_string_literal: true
 
 class TournamentsController < ApplicationController
+  include PublicRateLimit # 57-01: anonyme Massenabrufe bremsen
   include FiltersHelper
 
   before_action :set_tournament,

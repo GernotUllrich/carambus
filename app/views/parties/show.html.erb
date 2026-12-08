@@ -36,7 +36,7 @@
       </div>
       <div class="min-w-0">
         <dt class="text-xs uppercase tracking-wide text-gray-400 dark:text-gray-500 font-normal mb-0.5">Quelle</dt>
-        <dd class="break-words"><%= link_to_if @party.source_url.present?, @party.source_url.present? ? URI.parse(@party.source_url).host : "", @party.source_url, target: :_blank %></dd>
+        <dd class="break-words"><%= source_link(@party.source_url, link_class: nil) %></dd>
       </div>
       <div class="min-w-0">
         <dt class="text-xs uppercase tracking-wide text-gray-400 dark:text-gray-500 font-normal mb-0.5">Last Sync</dt>

@@ -44,7 +44,7 @@
         <td class="p-3"><%= club.status %></td>
         <td class="p-3"><%= club.founded %></td>
         <td class="p-3"><%= club.dbu_entry %></td>
-        <td class="p-3"><%= link_to_if club.source_url.present?, club.source_url.present? ? URI.parse(club.source_url).host : "", club.source_url, target: :_blank %></td>
+        <td class="p-3"><%= source_link(club.source_url, variant: :compact, link_class: nil) %></td>
         <td class="p-3"><%= club.sync_date.andand.to_date %></td>
 
         <td>
@@ -54,6 +54,7 @@
     <% end %>
     </tbody>
   </table>
+  <%= source_footnote %>
 </div>
 <%- if current_user&.admin? %>
   <%= form_tag merge_clubs_path, method: :post do %>

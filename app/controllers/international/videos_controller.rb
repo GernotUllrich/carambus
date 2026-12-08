@@ -3,6 +3,7 @@
 module International
   # Controller for international videos
   class VideosController < ApplicationController
+    include PublicRateLimit # 57-01: anonyme Massenabrufe bremsen
     before_action :set_video, only: %i[show hide unhide]
     before_action :require_admin!, only: %i[hide unhide]
 

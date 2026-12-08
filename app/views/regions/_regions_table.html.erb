@@ -30,7 +30,7 @@
               <%= custom_link_to(region.country.code, country_path(region.country)) %>
             <% end %>
           </td>
-          <td class="p-3"><%= link_to_if region.source_url.present?, region.source_url.present? ? URI.parse(region.source_url).host : "", region.source_url, target: :_blank %></td>
+          <td class="p-3"><%= source_link(region.source_url, variant: :compact, link_class: nil) %></td>
           <td class="p-3"><%= region.sync_date.andand.to_date %></td>
 
           <td>
@@ -40,6 +40,7 @@
       <% end %>
       </tbody>
     </table>
+    <%= source_footnote %>
   </div>
 
   <% if @pagy.present? && @pagy.pages > 1 %>

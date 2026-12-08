@@ -1,4 +1,5 @@
 class DisciplinesController < ApplicationController
+  include PublicRateLimit # 57-01: anonyme Massenabrufe bremsen
   before_action :admin_only_check, except: %i[show index]
   before_action :set_discipline, only: %i[show edit update destroy]
 

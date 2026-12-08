@@ -1,4 +1,5 @@
 class ClubsController < ApplicationController
+  include PublicRateLimit # 57-01: anonyme Massenabrufe bremsen
   before_action :admin_only_check, except: %i[show index reload_from_cc reload_from_cc_with_details]
   before_action :data_sync_access_check, only: %i[reload_from_cc reload_from_cc_with_details]
   before_action :set_club,

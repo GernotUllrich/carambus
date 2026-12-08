@@ -31,7 +31,7 @@
         <td class="p-3"><%= link_to_if league.cc_id2.present?, (league.cc_id2.present? ? "#{league.cc_id2}" : ""), league.cc_id_link, class: "green_link" %></td>
         <td class="p-3"><%= custom_link_to(league.discipline.andand.name, discipline_path(league.discipline)) if league.discipline.present? %></td>
         <td class="p-3"><%= custom_link_to(league.game_plan.andand.name, game_plan_path(league.game_plan)) if league.game_plan.present? %></td>
-        <td class="p-3"><%= link_to_if league.source_url.present?, league.source_url.present? ? URI.parse(league.source_url).host : "", league.source_url, class: "green_link" %></td>
+        <td class="p-3"><%= source_link(league.source_url, variant: :compact, link_class: "green_link") %></td>
         <td class="p-3"><%= league.sync_date.andand.to_date %></td>
         <td>
           <%= custom_link_to "View", league, class: "btn btn-link no-underline" %>
@@ -40,6 +40,7 @@
     <% end %>
     </tbody>
   </table>
+  <%= source_footnote %>
 </div>
 
 <% if @pagy.pages > 1 %>

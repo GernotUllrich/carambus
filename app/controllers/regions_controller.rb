@@ -1,4 +1,5 @@
 class RegionsController < ApplicationController
+  include PublicRateLimit # 57-01: anonyme Massenabrufe bremsen
   include FiltersHelper
   # TODO: callback needed?:  protect_from_forgery except: :search
   before_action :admin_only_check, except: %i[show index]

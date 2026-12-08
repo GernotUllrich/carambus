@@ -3,6 +3,7 @@
 module International
   # Controller for international tournaments
   class TournamentsController < ApplicationController
+    include PublicRateLimit # 57-01: anonyme Massenabrufe bremsen
     before_action :set_tournament, only: [:show]
 
     def index

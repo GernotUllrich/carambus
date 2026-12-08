@@ -34,7 +34,7 @@
         <td class="p-3"><%= party.date %></td>
         <td class="p-3"><%= party.data %></td>
         <td class="p-3"><%= custom_link_to( party.host_league_team.name, league_team_path(party.host_league_team)) if party.host_league_team.present? %></td>
-        <td class="p-3"><%= link_to_if party.source_url.present?, party.source_url.present? ? URI.parse(party.source_url).host : "", party.source_url, target: :_blank %></td>
+        <td class="p-3"><%= source_link(party.source_url, variant: :compact, link_class: nil) %></td>
         <td class="p-3"><%= party.sync_date.andand.to_date %></td>
 
         <td>
@@ -44,6 +44,7 @@
     <% end %>
     </tbody>
   </table>
+  <%= source_footnote %>
 </div>
 
 <% if @pagy.andand.pages.to_i > 1 %>
