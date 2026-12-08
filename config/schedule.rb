@@ -106,9 +106,13 @@ end
 # - 04:30/05:30/06:30 Phase-21-Cluster (scrape_admin_params/player_class/heuristic):
 #   arbeitet auf den von daily_update_monitored frisch gepullten Records →
 #   Reihenfolge ist fachlich richtig (erst Datenpull, dann Anreicherung).
-every 1.day, at: "4:00 am", roles: [:api] do
-  rake "scrape:daily_update_monitored"
-end
+#
+# AUSGESETZT seit 2026-12-08: Der Betreiber der ClubCloud verlangt, alle automatisierten Abrufe einzustellen;
+# Wiederaufnahme nur nach seiner ausdrücklichen Freigabe. Zusätzlich sperrt config/initializers/club_cloud_guard.rb
+# jeden CC-Zugriff der Authority.
+# every 1.day, at: "4:00 am", roles: [:api] do
+#   rake "scrape:daily_update_monitored"
+# end
 
 # Phase 12 (v0.4 TBV-Cutover): Laufender TBV-Import aus dem LigaManager (ligen.billard.center).
 # Ersetzt den CC-Scrape für TBV (TBV aus Region::SHORTNAMES_OTHERS/SHORTNAMES_CC entfernt).
@@ -170,9 +174,10 @@ end
   # Pre-Plan-Spike-Befund (cc_id=834/835/836), shot_clock/points_to_win blieben
   # +0 trotz „60 Minuten"-Werten im HTML — alle 3 Concerns sind Pre-Existing-Edge-
   # Cases außerhalb 21-14-Scope.
-  every 1.day, at: "4:30 am", roles: [:api] do
-    rake "clubcloud:scrape_admin_params[#{region}]"
-  end
+  # AUSGESETZT seit 2026-12-08 (CC-Betreiber, siehe scrape:daily_update_monitored oben).
+  # every 1.day, at: "4:30 am", roles: [:api] do
+  #   rake "clubcloud:scrape_admin_params[#{region}]"
+  # end
 
   every 1.day, at: "5:30 am", roles: [:api] do
     rake "player_class:calculate[#{region}]"

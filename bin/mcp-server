@@ -21,6 +21,9 @@
 ENV["RAILS_ENV"] ||= "production"
 ENV["DOCS_AUTO_REBUILD"] = "0"
 ENV.delete("RAILS_LOG_TO_STDOUT")
+# Der MCP-Server arbeitet mit dem CC-Zugang des jeweiligen Nutzers; von der Sperre der automatisierten
+# CC-Abrufe (config/initializers/club_cloud_guard.rb) vorerst ausgenommen — Betreiber-Entscheidung 2026-12-08.
+ENV["CLUB_CLOUD_ACCESS"] ||= "allowed"
 require_relative "../config/environment"
 
 require "mcp_server/transport/boot"
