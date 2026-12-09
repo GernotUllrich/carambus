@@ -1,0 +1,26 @@
+<%# Klick-für-Klick-Anleitung (Chrome) zum Kopieren der richtigen Anfrage aus den DevTools. locals: open %>
+<details class="text-xs border border-info-200 dark:border-info-800 bg-info-50 dark:bg-info-950 rounded p-2" <%= "open" if open %>>
+  <summary class="cursor-pointer font-semibold text-info-800 dark:text-info-200">Anleitung: die richtige Anfrage aus den Chrome-Entwicklertools kopieren</summary>
+  <div class="mt-2 space-y-2 text-gray-700 dark:text-gray-300">
+    <p class="font-semibold">Vorbereitung (einmal pro CC-Tab)</p>
+    <ol class="list-decimal ml-5 space-y-1">
+      <li>CC-Seite öffnen, <kbd>Cmd</kbd> + <kbd>Option</kbd> + <kbd>I</kbd> drücken (Entwicklertools).</li>
+      <li>Reiter <strong>„Netzwerk“ / „Network“</strong> wählen.</li>
+      <li>Haken <strong>„Log beibehalten“ / „Preserve log“</strong> setzen. <em>Wichtig:</em> Die CC lädt nach der
+        Daten-Anfrage die Seite neu – ohne Haken leert Chrome die Liste, übrig bliebe nur die nutzlose GET-Anfrage.</li>
+      <li>In der Filterleiste <strong>„Fetch/XHR“</strong> anklicken – dann sind nur noch die Anfragen des CC-Skripts zu sehen.</li>
+    </ol>
+    <p class="font-semibold">Pro Seite</p>
+    <ol class="list-decimal ml-5 space-y-1" start="5">
+      <li>In der CC das anklicken, was oben im Hinweis steht.</li>
+      <li>In der Liste die Zeile mit dem Seitennamen (z. B. <code>tmpla.php</code>) anklicken. Gegenprobe: Reiter
+        <strong>„Header“</strong> → unter den Anfrage-Headern steht <code>x-cc-view: render</code> (beim Neuladen
+        <code>restore</code>); Reiter <strong>„Nutzlast“ / „Payload“</strong> zeigt die Formularfelder (z. B. <code>p</code>).
+        Ohne Filter: Spalte <strong>„Typ“</strong> = <code>fetch</code> ist richtig, <code>document</code> ist die Ladehülle.</li>
+      <li>Rechtsklick auf die Zeile → <strong>„Kopieren“</strong> → <strong>„Als cURL kopieren (bash)“ / „Copy as cURL (bash)“</strong> → Feld <strong>Request</strong>.</li>
+      <li>Rechtsklick auf die Zeile → <strong>„Kopieren“</strong> → <strong>„Antwortheader kopieren“ / „Copy response headers“</strong> → Feld <strong>Response-Header</strong>.</li>
+      <li>Reiter <strong>„Antwort“ / „Response“</strong>: in den Text klicken, <kbd>Cmd</kbd> + <kbd>A</kbd>, <kbd>Cmd</kbd> + <kbd>C</kbd> → Feld <strong>Response-Body</strong>.</li>
+      <li><strong>Prüfen</strong> klicken.</li>
+    </ol>
+  </div>
+</details>

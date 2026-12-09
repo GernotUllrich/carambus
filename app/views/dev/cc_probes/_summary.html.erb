@@ -1,0 +1,15 @@
+<%# Was der Parser aus der Seite liest. locals: summary %>
+<dl class="text-xs mt-1 space-y-0.5">
+  <% summary.to_h.each do |key, value| %>
+    <% if value.is_a?(Array) %>
+      <details>
+        <summary class="cursor-pointer text-gray-700 dark:text-gray-300"><%= key %> (<%= value.size %>)</summary>
+        <ul class="ml-4 list-disc text-gray-600 dark:text-gray-400">
+          <% value.each do |entry| %><li><%= entry %></li><% end %>
+        </ul>
+      </details>
+    <% elsif value.present? %>
+      <div><span class="text-gray-500 dark:text-gray-400"><%= key %>:</span> <%= value %></div>
+    <% end %>
+  <% end %>
+</dl>

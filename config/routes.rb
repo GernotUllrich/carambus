@@ -208,6 +208,11 @@ Rails.application.routes.draw do
       get "dom_health", to: "debug#dom_health"
       delete "clear_logs", to: "debug#clear_debug_logs"
     end
+
+    # Phase 58: CC-Prüftool – eingefügte CC-Seiten durch den echten Scraper (ohne Netz, Trockenlauf)
+    namespace :dev do
+      resource :cc_probe, only: %i[show create]
+    end
   end
 
   resources :table_locals

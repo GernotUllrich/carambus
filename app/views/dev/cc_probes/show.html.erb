@@ -1,0 +1,80 @@
+<% content_for :title, "CC-Prüftool" %>
+<div class="max-w-5xl mx-auto p-4 space-y-4">
+  <h1 class="text-xl font-bold">CC-Prüftool <span class="text-sm font-normal text-gray-500 dark:text-gray-400">nur Development</span></h1>
+  <p class="text-sm text-gray-600 dark:text-gray-300">
+    Der Scraper fragt, du holst: Die Seite nennt die nächste CC-Seite, die der Scraper bräuchte. Öffne sie in der CC im
+    eigenen Browser (DevTools → Netzwerk), kopiere Request („Copy as cURL“), Response-Header und Response-Body hierher.
+    Dieses Tool ruft die ClubCloud nie selbst ab.
+  </p>
+
+  <%= form_with url: dev_cc_probe_path, method: :post, class: "flex flex-wrap items-end gap-3 text-sm" do %>
+    <%= hidden_field_tag :do, "start" %>
+    <label>Ablauf
+      <%= select_tag :flow, options_for_select([["Liga (tm-Seiten)", "league"], ["Verein (cb-Seiten)", "club"]], @meta["flow"]), class: "block border-gray-300 dark:border-gray-600 dark:bg-gray-800 rounded text-sm" %>
+    </label>
+    <label>Region
+      <%= select_tag :region_id, options_from_collection_for_select(@regions, :id, :shortname, @meta["region_id"]), class: "block border-gray-300 dark:border-gray-600 dark:bg-gray-800 rounded text-sm" %>
+    </label>
+    <%= submit_tag "Neuer Lauf", class: "px-3 py-1.5 rounded bg-primary-600 hover:bg-primary-700 text-white" %>
+  <% end %>
+
+  <% if @result %>
+    <p class="text-xs text-gray-500 dark:text-gray-400">Lauf <code><%= @run_id %></code> · <%= @meta["flow"] == "league" ? "Liga" : "Verein" %> · <%= @region.shortname %> (<%= @region.public_cc_url_base %>) · Auswahl <%= @meta["selection"].presence&.to_json || "–" %></p>
+
+    <% @result.steps.each do |step| %>
+      <%= render "step", step: step, page: step.expected && @run_pages[step.expected.key] %>
+    <% end %>
+
+    <% @result.hinweise.each do |hinweis| %>
+      <p class="text-sm text-warning-700 dark:text-warning-400">⚠ <%= hinweis %></p>
+    <% end %>
+
+    <% if @result.choices.any? %>
+      <%= form_with url: dev_cc_probe_path, method: :post, class: "flex flex-wrap items-end gap-3 text-sm" do %>
+        <%= hidden_field_tag :do, "select" %>
+        <%= hidden_field_tag :run, @run_id %>
+        <label><%= @result.choice_param == :league ? "Liga" : "Verein" %>
+          <%= select_tag @result.choice_param, options_for_select(@result.choices.map { |c| [c.label, c.wert] }, @meta.dig("selection", @result.choice_param.to_s)), class: "block border-gray-300 dark:border-gray-600 dark:bg-gray-800 rounded text-sm" %>
+        </label>
+        <% if @result.choice_param == :club %>
+          <label class="flex items-center gap-1"><%= check_box_tag :members, "1", @meta.dig("selection", "members").present? %> mit Mitgliedern</label>
+        <% end %>
+        <%= submit_tag "Auswählen", class: "px-3 py-1.5 rounded bg-gray-200 hover:bg-gray-300 dark:bg-gray-700 dark:hover:bg-gray-600" %>
+      <% end %>
+    <% end %>
+
+    <% if (need = @result.need) %>
+      <section class="border-2 border-warning-300 dark:border-warning-700 rounded p-3 space-y-2">
+        <h2 class="font-semibold">Nächste Seite holen</h2>
+        <p class="text-sm"><%= need.hint %></p>
+        <% request_text = "#{need.expected.method} #{need.expected.url}\nContent-Type: #{need.expected.content_type}\n\n#{need.expected.form.map { |k, v| "#{k}=#{v}" }.join("\n")}" %>
+        <div class="flex items-start gap-2">
+          <pre class="flex-1 text-xs bg-gray-100 dark:bg-gray-800 rounded p-2 whitespace-pre-wrap break-all"><%= request_text %></pre>
+          <button type="button" data-controller="clipboard" data-clipboard-text="<%= need.expected.url %>" data-clipboard-success-content="kopiert" class="px-2 py-1 text-xs rounded bg-gray-200 hover:bg-gray-300 dark:bg-gray-700 dark:hover:bg-gray-600">URL kopieren</button>
+        </div>
+        <%= form_with url: dev_cc_probe_path, method: :post, class: "space-y-2 text-sm" do %>
+          <%= hidden_field_tag :do, "paste" %>
+          <%= hidden_field_tag :run, @run_id %>
+          <%= render "anleitung", open: @run_pages.empty? %>
+          <label class="block">Request (Schritt 7: „Als cURL kopieren (bash)“)
+            <%= text_area_tag :curl, nil, rows: 4, class: "block w-full font-mono text-xs border-gray-300 dark:border-gray-600 dark:bg-gray-800 rounded" %>
+          </label>
+          <div class="flex gap-3">
+            <label class="block flex-1">Response-Header (Schritt 8: „Antwortheader kopieren“)
+              <%= text_area_tag :response_headers, nil, rows: 4, class: "block w-full font-mono text-xs border-gray-300 dark:border-gray-600 dark:bg-gray-800 rounded" %>
+            </label>
+            <label class="block w-24">Status
+              <%= text_field_tag :status, nil, placeholder: "200", autocomplete: "off", class: "block w-full text-xs border-gray-300 dark:border-gray-600 dark:bg-gray-800 rounded" %>
+            </label>
+          </div>
+          <label class="block">Response-Body (Schritt 9: Reiter „Antwort“, alles markieren und kopieren)
+            <%= text_area_tag :body, nil, rows: 6, required: true, class: "block w-full font-mono text-xs border-gray-300 dark:border-gray-600 dark:bg-gray-800 rounded" %>
+          </label>
+          <%= submit_tag "Prüfen", class: "px-3 py-1.5 rounded bg-primary-600 hover:bg-primary-700 text-white" %>
+        <% end %>
+      </section>
+    <% end %>
+
+    <%= render "report", dry: @result.dry_run if @result.dry_run %>
+  <% end %>
+</div>

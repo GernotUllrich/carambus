@@ -1,0 +1,15 @@
+<%# Prüfzeilen (aus JSON: String-Schlüssel). locals: findings %>
+<% marks = {"ok" => ["✓", "text-success-600 dark:text-success-400"], "fehler" => ["✗", "text-danger-600 dark:text-danger-400"], "info" => ["ℹ︎", "text-info-600 dark:text-info-400"]} %>
+<% if findings.present? %>
+  <table class="w-full text-xs mt-1">
+    <% findings.each do |f| %>
+      <% mark, css = marks.fetch(f["status"].to_s, ["?", "text-gray-500"]) %>
+      <tr class="align-top">
+        <td class="pr-2 font-bold <%= css %>"><%= mark %></td>
+        <td class="pr-3 text-gray-700 dark:text-gray-300 whitespace-nowrap"><%= f["merkmal"] %></td>
+        <td class="pr-3 text-gray-500 dark:text-gray-400 break-all"><%= f["erwartet"] unless f["erwartet"].to_s == "–" %></td>
+        <td class="break-all <%= css if f["status"].to_s == "fehler" %>"><%= f["gefunden"] %></td>
+      </tr>
+    <% end %>
+  </table>
+<% end %>

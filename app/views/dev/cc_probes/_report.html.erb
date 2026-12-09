@@ -1,0 +1,47 @@
+<%# Trockenlauf: was der echte Schreibweg in carambus_api_development geändert hätte. locals: dry %>
+<% deltas = CcProbe::DryRun.count_deltas(dry) %>
+<% artifacts, changes = dry[:changes].partition { |c| CcProbe::DryRun.line_ending_artifact?(c) } %>
+<section class="border-2 border-primary-300 dark:border-primary-700 rounded p-3">
+  <h2 class="font-semibold">Was würde sich in Carambus ändern?</h2>
+  <p class="text-xs text-gray-500 dark:text-gray-400">
+    Echter Schreibweg in einer Transaktion, danach zurückgerollt.
+    Ergebnis: <code><%= dry[:result].inspect %></code>
+    <% if dry[:result] == :skipped %> – Change-Gate: unverändert seit dem letzten Scrape<% end %>
+    <% if dry[:result] == :deep && changes.empty? && artifacts.any? %> – Gate „deep“ nur wegen der Zeilenenden (siehe unten)<% end %>
+  </p>
+  <% if CcProbe::DryRun.unchanged?(dry) %>
+    <p class="text-xs text-success-600 dark:text-success-400">✓ Datenbank nach dem Lauf unverändert</p>
+  <% else %>
+    <p class="text-xs font-semibold text-danger-600 dark:text-danger-400">✗ Zeilenzahlen nach dem Rollback verändert: <%= dry[:counts_after].reject { |k, v| dry[:counts_before][k] == v }.inspect %></p>
+  <% end %>
+
+  <% if artifacts.any? %>
+    <p class="mt-2 text-xs text-gray-500 dark:text-gray-400">
+      ℹ︎ <%= artifacts.size %> Änderung(en) nur durch Zeilenenden – Kopierartefakt (die Zwischenablage macht aus CRLF ein LF),
+      kein Unterschied der CC: <%= artifacts.map { |c| "#{c.model}##{c.record_id} #{c.fields.keys.join(", ")}" }.join(" · ") %>
+    </p>
+  <% end %>
+  <% if changes.empty? && deltas.except("Version").empty? %>
+    <p class="mt-2 text-sm">Keine Änderungen – Carambus ist auf dem Stand dieser Seiten.</p>
+  <% else %>
+    <% if deltas.except("Version").any? %>
+      <p class="mt-2 text-xs text-gray-600 dark:text-gray-300">Zeilen: <%= deltas.except("Version").map { |k, (a, b)| "#{k} #{a}→#{b}" }.join(" · ") %></p>
+    <% end %>
+    <% changes.group_by { |c| [c.model, c.event] }.each do |(model, event), group| %>
+      <details class="mt-2" <%= "open" if group.size <= 5 %>>
+        <summary class="cursor-pointer text-sm"><strong><%= model %></strong> <%= event %> (<%= group.size %>)</summary>
+        <ul class="ml-4 text-xs list-disc">
+          <% group.each do |c| %>
+            <li>
+              #<%= c.record_id %>
+              <% c.fields.each do |field, (old_value, new_value)| %>
+                <span class="text-gray-500 dark:text-gray-400"><%= field %>:</span>
+                <%= old_value.inspect.truncate(60) unless event == "create" %><%= " → " unless event == "create" %><%= new_value.inspect.truncate(60) %>;
+              <% end %>
+            </li>
+          <% end %>
+        </ul>
+      </details>
+    <% end %>
+  <% end %>
+</section>

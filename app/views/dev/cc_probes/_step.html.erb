@@ -1,0 +1,53 @@
+<%# Ein erledigter Schritt. locals: step, page (eingefügte Seite des Laufs oder nil) %>
+<div class="border border-gray-200 dark:border-gray-700 rounded p-3">
+  <div class="flex items-baseline justify-between gap-2">
+    <h3 class="font-semibold text-sm"><%= step.titel %></h3>
+    <% if step.expected %>
+      <code class="text-xs text-gray-500 dark:text-gray-400 break-all"><%= step.expected.method %> <%= step.expected.url %> <%= step.expected.form.to_query %></code>
+    <% else %>
+      <span class="text-xs text-gray-500 dark:text-gray-400">steckt in der Übersicht (kein eigener Abruf)</span>
+    <% end %>
+  </div>
+
+  <% if page %>
+    <h4 class="mt-2 text-xs uppercase tracking-wide text-gray-400 dark:text-gray-500">Request</h4>
+    <% if page["request_findings"].present? %>
+      <%= render "findings", findings: page["request_findings"] %>
+    <% else %>
+      <p class="text-xs text-gray-500 dark:text-gray-400">kein cURL eingefügt</p>
+    <% end %>
+    <h4 class="mt-2 text-xs uppercase tracking-wide text-gray-400 dark:text-gray-500">Response</h4>
+    <%= render "findings", findings: page["response_findings"] %>
+  <% end %>
+
+  <h4 class="mt-2 text-xs uppercase tracking-wide text-gray-400 dark:text-gray-500">Parser</h4>
+  <% if step.fehler %>
+    <p class="text-xs font-semibold text-danger-600 dark:text-danger-400">✗ <%= step.fehler %></p>
+  <% else %>
+    <p class="text-xs text-success-600 dark:text-success-400">✓ gelesen</p>
+    <%= render "summary", summary: step.summary %>
+  <% end %>
+
+  <% if page %>
+    <h4 class="mt-2 text-xs uppercase tracking-wide text-gray-400 dark:text-gray-500">Seit letzter Beobachtung</h4>
+    <% if page["previous_at"].blank? %>
+      <p class="text-xs text-gray-500 dark:text-gray-400">erste Beobachtung dieser Seite</p>
+    <% elsif page["diff"].blank? %>
+      <p class="text-xs text-success-600 dark:text-success-400">keine Änderung (zuletzt <%= l(Time.zone.parse(page["previous_at"]), format: :short) %>)</p>
+    <% else %>
+      <ul class="text-xs mt-1">
+        <% page["diff"].each do |d| %>
+          <li>
+            <% if d["art"].to_s == "neu" %>
+              <span class="text-success-600 dark:text-success-400">+ <%= d["feld"] %>: <%= d["neu"] %></span>
+            <% elsif d["art"].to_s == "weg" %>
+              <span class="text-danger-600 dark:text-danger-400">− <%= d["feld"] %>: <%= d["alt"] %></span>
+            <% else %>
+              <span class="text-warning-700 dark:text-warning-400">~ <%= d["feld"] %>: <%= d["alt"] %> → <%= d["neu"] %></span>
+            <% end %>
+          </li>
+        <% end %>
+      </ul>
+    <% end %>
+  <% end %>
+</div>
