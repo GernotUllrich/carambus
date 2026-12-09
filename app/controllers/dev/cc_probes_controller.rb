@@ -4,8 +4,8 @@
 # DevTools ein; der echte Scraper verarbeitet sie ohne Netz (CcProbe::*). Diese Seite löst selbst NIE einen Request an
 # die CC aus – kein Link, kein Formular, kein Skript dorthin; die erwartete URL steht nur als Text zum Kopieren da.
 class Dev::CcProbesController < ApplicationController
-  FLOWS = {"league" => CcProbe::LeagueFlow, "club" => CcProbe::ClubFlow}.freeze
-  SELECTION_KEYS = %w[league team club members].freeze
+  FLOWS = {"league" => CcProbe::LeagueFlow, "club" => CcProbe::ClubFlow, "tournament" => CcProbe::TournamentFlow}.freeze
+  SELECTION_KEYS = %w[league team club members tournament].freeze
 
   before_action :ensure_local
   before_action :load_run

@@ -93,4 +93,51 @@ class Dev::CcProbesControllerTest < ActionDispatch::IntegrationTest
 
     assert_response :not_found
   end
+
+  # --- Plan 58-02: Ablauf Turnier (Dokument-GET) ---
+
+  def tournament_run
+    rcc = RegionCc.find_or_initialize_by(context: "nbvui")
+    rcc.update!(cc_id: 30, region_id: @region.id)
+    season = Season.current_season
+    t = Tournament.create!(id: 50_088_610, title: "UI-Pokal", season: season, organizer: @region, organizer_type: "Region",
+      discipline: Discipline.first, state: "registration")
+    TournamentCc.create!(tournament: t, name: t.title, cc_id: 870, context: "nbvui", season: season.name)
+    with_store { post dev_cc_probe_path, params: {do: "start", flow: "tournament", region_id: @region.id} }
+    run = Rack::Utils.parse_query(URI(response.location).query)["run"]
+    [run, t, "https://ndbv.de/sb_%s.php?p=30--#{season.name}-870----1-100000-"]
+  end
+
+  test "Turnier: Auswahl ⇒ Detailseite als GET ohne Content-Type, GET-Anleitung, kein Link zur CC" do
+    run, t, url = tournament_run
+    with_store do
+      post dev_cc_probe_path, params: {do: "select", run: run, tournament: t.id.to_s}
+      get dev_cc_probe_path(run: run)
+    end
+
+    assert_response :success
+    assert_select "select[name=tournament] option[value='#{t.id}']", text: /UI-Pokal/
+    assert_select "pre", text: "GET #{format(url, "meisterschaft")}"
+    assert_match(/„Doc“ \/ „Dokument“/, response.body)
+    assert_no_cc_target
+  end
+
+  test "Turnier: Detailseite mit GET-cURL einfügen ⇒ Parameter p ✓, nächste Seite Meldeliste" do
+    run, t, url = tournament_run
+    detail = "<html><body><aside><table class='silver'><tr><td>Turnier</td><td>UI-Pokal</td></tr></table></aside></body></html>"
+    encoded = format(url, "meisterschaft").sub(%r{(\d{4})/(\d{4})}, '\1%2F\2') # Browser kodiert die Saison
+    assert_match(/%2F/, encoded)
+    curl = "curl '#{encoded}' -H 'accept: text/html'"
+    with_store do
+      post dev_cc_probe_path, params: {do: "select", run: run, tournament: t.id.to_s}
+      post dev_cc_probe_path, params: {do: "paste", run: run, curl: curl, body: detail}
+      get dev_cc_probe_path(run: run)
+    end
+
+    assert_select "h3", text: "Details"
+    assert_select "tr", text: /✓\s*Parameter p/
+    assert_select "tr", text: /✗/, count: 0
+    assert_select "pre", text: "GET #{format(url, "meldeliste")}"
+    assert_no_cc_target
+  end
 end

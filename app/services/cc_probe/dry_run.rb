@@ -9,7 +9,7 @@
 module CcProbe
   module DryRun
     COUNTED = %w[Version League LeagueTeam Party PartyGame Club Player SeasonParticipation ClubLocation Location
-      ScrapeFingerprint ClubCcEntry].freeze
+      ScrapeFingerprint ClubCcEntry Tournament TournamentCc Seeding Game GameParticipation Discipline].freeze
     IGNORED_FIELDS = %w[updated_at created_at sync_date].freeze
 
     Change = Data.define(:model, :record_id, :event, :fields) # fields: {"name" => [alt, neu]}

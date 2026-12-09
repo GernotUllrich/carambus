@@ -31,6 +31,17 @@ module CcProbe
       [page["status"].to_i, @last_body]
     end
 
+    def self.expected_get(uri) = ExpectedRequest.new(method: "GET", url: uri.to_s, form: {})
+
+    # Signatur wie Tournament::PublicCcScraper opts[:http_get]: (uri) → html
+    def get(uri)
+      expected = self.class.expected_get(uri)
+      page = @pages[expected.key] or raise NeedPage.new(expected)
+
+      @served << expected unless @served.include?(expected)
+      @last_body = page["body"].to_s
+    end
+
     # Formularfelder, die der Browser für diese Seite tatsächlich geschickt hat (aus dem eingefügten cURL), oder nil.
     def observed_form(expected) = @pages.dig(expected.key, "request", "form")
 

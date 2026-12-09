@@ -56,6 +56,8 @@ module CcProbe
     end
 
     def compare(expected, parsed)
+      return compare_get(expected, parsed) if expected.method == "GET"
+
       findings = []
       findings << finding("Methode", expected.method, parsed.method)
       exp_uri = URI(expected.url)
@@ -90,6 +92,46 @@ module CcProbe
         findings << Finding.new(merkmal: "Feld #{name}", status: :info, erwartet: "–", gefunden: parsed.form[name])
       end
       findings
+    end
+
+    # Turnierseiten (sb_*.php) kommen als Dokument-GET; die Ansicht steckt im Query-Parameter p. Verglichen wird
+    # URL-dekodiert (der Browser schreibt die Saison als 2026%2F2027).
+    def compare_get(expected, parsed)
+      exp_uri = URI(expected.url)
+      got_uri = URI(parsed.url)
+      url = finding("URL", "#{exp_uri.host}#{exp_uri.path}", "#{got_uri.host}#{got_uri.path}")
+      exp_params = Rack::Utils.parse_query(exp_uri.query.to_s)
+      form_view = form_view_findings(exp_params["p"], parsed)
+      return [form_view.shift, url, *form_view] if form_view
+
+      findings = [finding("Methode", "GET", parsed.method), url]
+      view = parsed.headers["x-cc-view"]
+      if parsed.method != "GET" || view
+        findings << Finding.new(merkmal: "Abrufweg", status: :info, erwartet: "Dokument-GET",
+          gefunden: "Seite kam nicht als GET (#{[parsed.method, ("X-CC-View: #{view}" if view)].compact.join(", ")})")
+      end
+      got_params = Rack::Utils.parse_query(got_uri.query.to_s)
+      exp_params.each do |name, value|
+        findings << finding("Parameter #{name}", value, got_params[name] || "fehlt")
+      end
+      (got_params.keys - exp_params.keys).each do |name|
+        findings << Finding.new(merkmal: "Parameter #{name}", status: :info, erwartet: "–", gefunden: got_params[name])
+      end
+      findings
+    end
+
+    # Der Browser holt Turnierseiten per POST-Formular-Navigation (gemessen 09.12.2026: sec-fetch-dest document, ohne
+    # x-cc-view, Felder f/s/e/at/pno/eps …); der Scraper fragt dieselbe Ansicht per GET p=<f>--<s>-<e>----1-100000-.
+    # Dann werden f/s/e gegen die Teile von p geprüft. nil, wenn es kein solches Formular ist.
+    P_PARTS = /\A(?<f>[^-]*)--(?<s>[^-]*)-(?<e>[^-]*)-/
+
+    def form_view_findings(p, parsed)
+      parts = p.to_s.match(P_PARTS)
+      return nil unless parts && parsed.method == "POST" && parsed.form.key?("e") && !parsed.headers.key?("x-cc-view")
+
+      method = Finding.new(merkmal: "Methode", status: :info, erwartet: "GET",
+        gefunden: "POST – der Browser schickt das Formular, der Scraper fragt per GET p=…; gleiche Ansicht")
+      [method] + %w[f s e].map { |name| finding("Feld #{name} (Teil von p)", parts[name], parsed.form[name] || "fehlt") }
     end
 
     def finding(merkmal, erwartet, gefunden)
